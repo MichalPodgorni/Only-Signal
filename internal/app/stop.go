@@ -33,6 +33,15 @@ func (a *App) stopNetworks() {
 	})
 	a.drain()
 	a.eachNetwork(func(n *network) { n.bridge.StopWithTimeout(stopPatience) })
+	// One that never started is skipped above, but its database was opened. Windows
+	// keeps open files locked, so it has to be closed as well.
+	for _, name := range a.Config.Networks {
+		if n := a.network(name); n.conn.Failed() != nil {
+			if err := n.bridge.DB.Close(); err != nil {
+				a.Log.Warn().Err(err).Str("network", name).Msg("Failed to close the database of a network that didn't start")
+			}
+		}
+	}
 }
 
 // eachNetwork does something for all networks that run, side by side.
