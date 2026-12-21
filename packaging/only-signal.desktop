@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=only-signal
+Comment=Control panel for your Signal bridge
+Exec=only-signal open
+Icon=preferences-system-privacy
+Categories=Network;InstantMessaging;

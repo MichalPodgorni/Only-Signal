@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>only-signal</title>
+<style>
+:root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --text:#1b1d22; --dim:#5d6470; --line:#dcdfe5; --accent:#2c5bd4; --on-accent:#fff; --good:#1b7a43; --bad:#b3261e; }
+@media (prefers-color-scheme: dark) { :root { --bg:#15171b; --card:#1e2126; --text:#e9ebef; --dim:#a0a7b4; --line:#343943; --accent:#8fb0ff; --on-accent:#101a33; --good:#6fd39b; --bad:#ff9a90; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui, sans-serif; }
+main { max-width:720px; margin:0 auto; padding:32px 16px 64px; }
+h1 { font-size:1.5rem; margin:0 0 4px; } h2 { font-size:1.15rem; margin:0; } h3 { font-size:1rem; margin:20px 0 8px; }
+p { margin:8px 0; } .dim { color:var(--dim); } .good { color:var(--good); } .bad { color:var(--bad); }
+section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-top:16px; }
+.head { display:flex; gap:12px; align-items:baseline; justify-content:space-between; flex-wrap:wrap; }
+.row { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+button, a.button { font:inherit; padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--text); cursor:pointer; text-decoration:none; }
+button.main { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+button:disabled { opacity:.5; cursor:default; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+label { display:block; margin-top:12px; } input[type=text], input[type=password], textarea, select { font:inherit; width:100%; padding:8px 10px; margin-top:4px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); }
+textarea { min-height:96px; font-family:ui-monospace, monospace; font-size:.85rem; }
+ul { list-style:none; margin:0; padding:0; } li { padding:10px 0; border-top:1px solid var(--line); } li:first-child { border-top:0; }
+li label { display:flex; gap:10px; margin:0; align-items:flex-start; } li input { margin-top:6px; } li .dim { font-size:.9rem; }
+.switch { display:flex; justify-content:space-between; gap:12px; }
+.code { font:600 1.6rem/1.4 ui-monospace, monospace; letter-spacing:.12em; } img.qr { display:block; width:min(280px,100%); border-radius:8px; margin:12px 0; background:#fff; }
+a { color:var(--accent); } details { margin-top:12px; } summary { cursor:pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>only-signal</h1>
+  <p class="dim">Your other chats, inside Signal.</p>
+  <p id="problem" class="bad" role="alert"></p>
+  <div id="app" aria-live="polite"></div>
+</main>
+<script>
+"use strict";
+let token = sessionStorage.getItem("token") || "";
+const app = document.getElementById("app"), problem = document.getElementById("problem");
+const live = {};   // settings read from the account, per network
+const open = {};   // which networks have their settings showing
+let again = false; // whether to show how to set up the bot again
+let asked = null;  // where Signal was just asked to send a code
+let drawn = "";
+
+// Text always goes in as text, never as HTML: names and errors come from outside.
+function el(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "onclick" || k === "onsubmit" || k === "onchange") node[k] = v;
+    else if (k === "class") node.className = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  node.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
+  return node;
+}
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const out = await res.json();
+  if (!res.ok) throw new Error(out.error || "Something went wrong");
+  return out;
+}
+
+async function act(button, fn) {
+  if (button) button.disabled = true;
+  let ok = true;
+  try { await fn(); problem.textContent = ""; }
+  catch (e) { ok = false; problem.textContent = e.message; problem.scrollIntoView({ block: "nearest" }); }
+  if (button) button.disabled = false;
+  await refresh(ok); // after an error, keep what was typed
+}
+
+const link = (url, text) => el("a", { href: url, target: "_blank", rel: "noreferrer" }, text);
+
+const button = (text, fn, main) => el("button", { type: "button", class: main ? "main" : "", onclick: e => act(e.target, fn) }, text);
+
+function form(fields, submitText, send) {
+  return el("form", { onsubmit: e => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.target));
+    act(e.submitter, () => send(data));
+  } }, fields, el("div", { class: "row" }, el("button", { class: "main" }, submitText)));
+}
+
+function field(f) {
+  const label = f.name + (f.optional ? " (optional)" : "");
+  const input = f.options
+    ? el("select", { name: f.id }, f.options.map(o => el("option", { value: o }, o)))
+    : el("input", { name: f.id, type: f.secret ? "password" : "text", value: f.value, required: !f.optional, autocomplete: "off" });
+  return el("label", {}, label, input, f.description ? el("span", { class: "dim" }, f.description) : null);
+}
+
+function signupForms(s) {
+  return [el("p", {}, "The bridge needs its own Signal account, separate from yours. Signal doesn't notify you about messages from yourself, so your own account won't work."),
+      el("h3", {}, "With a spare phone number"),
+      el("p", { class: "dim" }, "Any number that can get one SMS or call. First solve the ", link("https://signalcaptchas.org/registration/generate", "captcha"), ", then copy the link behind \"Open Signal\"."),
+      form([field({ id: "number", name: "Phone number, starting with +" }), field({ id: "captcha", name: "Captcha link" }),
+        el("label", {}, el("input", { type: "checkbox", name: "voice", value: "true" }), " Call me instead of SMS")],
+        "Send code", async d => {
+          // Registering a number takes it away from the phone that uses it now.
+          if (!confirm("Is " + d.number + " a spare number, not the one you use Signal with? Registering your own number here logs your phone out of Signal.")) throw new Error("Nothing was sent. Use a spare number.");
+          await api("/api/signal/register", d);
+          asked = d;
+        }),
+      asked ? el("p", { class: "good" }, asked.voice ? "Signal is calling " + asked.number + " to tell you the code." : "Signal is sending the code to " + asked.number + ". It can take a minute.") : null,
+      form([field({ id: "number", name: "Phone number, again", value: asked && asked.number }), field({ id: "code", name: "Code you received" }), field({ id: "pin", name: "Signal PIN", optional: true })],
+        "Confirm", d => api("/api/signal/verify", d)),
+      el("h3", {}, "With Signal on a second phone"),
+      el("p", { class: "dim" }, "On that phone: Signal settings, Linked devices, then scan."),
+      s.linkImage ? el("img", { class: "qr", src: s.linkImage, alt: "QR code to link the second phone" }) : null,
+      s.linkError ? el("p", { class: "bad" }, s.linkError) : null,
+      el("div", { class: "row" }, button(s.linkImage ? "New QR code" : "Show QR code", () => api("/api/signal/link", {})))];
+}
+
+function signalSection(s) {
+  const parts = [el("h2", {}, "Signal")];
+  if (s.signalError) parts.push(el("p", { class: "bad" }, "signal-cli isn't running: " + s.signalError),
+    s.signalError.includes("too old")
+      ? el("p", {}, "Signal stops accepting old versions after a few months. Replace signal-cli with the ", link("https://github.com/AsamK/signal-cli/releases/latest", "newest one"), ". Messages wait in the original apps until it works.")
+      : el("p", {}, "Check that signal-cli is installed. I keep trying to start it."));
+  if (!s.accountAway) again = false;
+  if (s.hasAccount && !s.accountAway) asked = null;
+  if (!s.hasAccount) {
+    parts.push(...signupForms(s));
+  } else if (s.accountAway) {
+    parts.push(el("p", { class: "bad" }, "The bot's Signal account can't be reached, so messages are on hold."),
+      el("p", {}, "That's normal without an internet connection: I keep trying, and nothing is lost. If your internet works and this stays, " + s.account + " was probably registered somewhere else. Then set up the bot again."));
+    if (again || s.linkImage) parts.push(...signupForms(s));
+    else parts.push(el("div", { class: "row" }, button("Set up the bot again", async () => { again = true; })));
+  } else if (!s.paired) {
+    parts.push(el("p", {}, "Now prove which Signal account is yours. From your own phone, send this code to " + s.account + " in Signal:"),
+      el("p", { class: "code" }, s.pairCode), el("p", { class: "dim" }, "Only the account that sends it can use the bridge."));
+  } else {
+    if (s.blocked === "captcha") parts.push(
+      el("p", { class: "bad" }, "Signal wants to know that you're human before it delivers more messages."),
+      el("p", {}, "Solve the ", link("https://signalcaptchas.org/challenge/generate", "captcha"), ", then copy the link behind \"Open Signal\"."),
+      form([field({ id: "captcha", name: "Captcha link" })], "Send", d => api("/api/signal/solve", d)));
+    else if (s.blocked === "identity") parts.push(
+      el("p", { class: "bad" }, "Your Signal safety number has changed, so messages are on hold."),
+      el("p", {}, "This is normal after you reinstall Signal or change phones. If you did neither, someone else may be using your number: don't continue."),
+      el("div", { class: "row" }, button("I reinstalled Signal, continue", () => api("/api/signal/solve", {}))));
+    else parts.push(el("p", { class: "good" }, "Ready. Messages arrive from " + s.account + "."));
+    parts.push(el("div", { class: "row" }, button("Use a different Signal account", async () => {
+      if (confirm("Stop sending to your current Signal account? You then pair the new one with a code, and every chat gets a new group.")) await api("/api/signal/unpair", {});
+    })));
+  }
+  return el("section", {}, parts);
+}
+
+function loginBox(n) {
+  const l = n.login, net = { network: n.id };
+  if (!l || l.state === "done") return null;
+  const kids = [];
+  if (l.instructions) kids.push(el("p", {}, l.instructions));
+  if (l.state === "wait") kids.push(el("p", { class: "dim" }, "Working…"));
+  if (l.state === "error") kids.push(el("p", { class: "bad" }, l.error));
+  if (l.state === "qr") kids.push(el("img", { class: "qr", src: l.image, alt: "QR code to scan" }));
+  if (l.state === "code") kids.push(el("p", { class: "code" }, l.code));
+  if (l.state === "form") kids.push(form(l.fields.map(field), "Continue", d => api("/api/login/submit", { ...d, ...net })));
+  if (l.state === "cookies") kids.push(
+    el("p", {}, "Log in at ", el("a", { href: l.url, target: "_blank", rel: "noreferrer" }, l.url), " in a private window. Press F12, open Network, reload, click the first request, and copy the whole Cookie header."),
+    el("p", { class: "dim" }, "Needed: " + l.fields.filter(f => !f.optional).map(f => f.id).join(", ") + ". Close the window without logging out."),
+    form([el("label", {}, "Paste it here", el("textarea", { name: "pasted", required: true, autocomplete: "off", spellcheck: "false" }))], "Connect", d => api("/api/login/submit", { ...d, ...net })));
+  kids.push(el("div", { class: "row" }, button(l.state === "error" ? "Close" : "Cancel", () => api("/api/login/cancel", net))));
+  return el("div", {}, kids);
+}
+
+function settingsBox(n) {
+  const kids = [];
+  if (n.automatic) {
+    kids.push(el("h3", {}, "Switches I can change"));
+    const list = live[n.id];
+    if (list) {
+      kids.push(el("ul", {}, list.map(s => el("li", { class: "switch" }, el("span", {}, s.name), el("span", { class: s.private ? "good" : "bad" }, s.now)))),
+        el("div", { class: "row" }, button("Turn everything off", async () => { live[n.id] = await api("/api/private", { network: n.id }); }, true)));
+    } else {
+      kids.push(el("p", { class: "dim" }, n.loggedIn ? "Couldn't read them yet." : "Connect " + n.name + " first."));
+    }
+  }
+  kids.push(el("h3", {}, "Switches only you can change"));
+  kids.push(el("ul", {}, n.checklist.map(i => el("li", {}, el("label", {},
+    el("input", { type: "checkbox", checked: i.done, onchange: e => act(null, () => api("/api/tick", { network: n.id, item: i.id, done: String(e.target.checked) })) }),
+    el("span", {}, i.text, el("br"), el("span", { class: "dim" }, i.path), i.url ? [" ", el("a", { href: i.url, target: "_blank", rel: "noreferrer" }, "Open")] : null))))));
+  return el("div", {}, kids);
+}
+
+async function toggleSettings(n) {
+  open[n.id] = !open[n.id];
+  if (open[n.id] && n.automatic && n.loggedIn) live[n.id] = await api("/api/settings", { network: n.id });
+}
+
+function networkSection(n, ready) {
+  const busy = n.login && n.login.state !== "done";
+  const row = el("div", { class: "row" });
+  if (ready && (!n.loggedIn || n.status.relogin) && !busy) for (const f of n.flows) row.append(button("Connect: " + f.name, () => api("/api/login/start", { network: n.id, flow: f.id })));
+  row.append(button(open[n.id] ? "Hide settings" : "Settings", () => toggleSettings(n)));
+  if (n.settingsURL) row.append(el("a", { class: "button", href: n.settingsURL, target: "_blank", rel: "noreferrer" }, "Open " + n.name + " settings"));
+  if (n.loggedIn) row.append(button("Disconnect", async () => {
+    if (confirm("Disconnect " + n.name + "? Its messages will stop arriving in Signal.")) await api("/api/logout", { network: n.id });
+  }));
+  return el("section", {},
+    el("div", { class: "head" }, el("h2", {}, n.name), el("span", { class: n.status.connected ? "good" : n.status.problem ? "bad" : "dim" }, n.status.text + (n.status.account ? ", " + n.status.account : ""))),
+    busy ? loginBox(n) : null, row, open[n.id] ? settingsBox(n) : null);
+}
+
+async function refresh(force) {
+  let s;
+  try { s = await api("/api/state"); }
+  catch (e) { problem.textContent = e instanceof TypeError ? "only-signal isn't running." : e.message; return; }
+  if (problem.textContent === "only-signal isn't running.") problem.textContent = "";
+  const now = JSON.stringify(s);
+  // Redraw only on change, and never while something is being typed.
+  const typing = [...app.querySelectorAll("input[type=text], input[type=password], textarea")].some(i => i.value !== i.defaultValue);
+  if (!force && (now === drawn || typing)) return;
+  drawn = now;
+  app.replaceChildren(signalSection(s), ...s.networks.map(n => networkSection(n, s.paired)));
+}
+// The address carries a one-time code, swapped here for the password. The code is
+// useless afterwards, so it doesn't matter who sees the address.
+async function start() {
+  const code = location.hash.slice(1);
+  if (code) {
+    history.replaceState(null, "", "/");
+    try {
+      const res = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+      const out = await res.json();
+      if (res.ok) { token = out.token; sessionStorage.setItem("token", token); }
+      else if (!token) problem.textContent = out.error;
+    } catch (e) { /* refresh() says that it isn't running */ }
+  }
+  refresh(true);
+  setInterval(() => refresh(false), 1500);
+}
+start();
+</script>
+</body>
+</html>

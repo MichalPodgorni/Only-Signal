@@ -1,0 +1,12 @@
+.git
+/only-signal
+/dist
+*.db
+*.db-wal
+*.db-shm
+panel-token
+config.yaml
+Dockerfile
+.dockerignore
+packaging/docker-compose.yml
+docs
