@@ -32,19 +32,23 @@ import (
 
 	"only-signal/internal/config"
 	"only-signal/internal/front"
+	"only-signal/internal/i18n"
 	"only-signal/internal/signalcli"
 )
 
 // DisplayNames are the names shown to people.
-var DisplayNames = map[string]string{
-	"whatsapp": "WhatsApp", "messenger": "Messenger", "instagram": "Instagram", "telegram": "Telegram", "discord": "Discord",
-}
+var DisplayNames = front.Names
 
 type App struct {
 	Config *config.Config
 	Log    zerolog.Logger
 	Hub    *front.Hub
 	Signal *signalcli.Client
+
+	// starting is held while networks are added, started or stopped.
+	starting sync.Mutex
+	// changing is held while the settings file is changed.
+	changing sync.Mutex
 
 	mu        sync.Mutex
 	networks  map[string]*network
@@ -72,6 +76,8 @@ type App struct {
 	signalDown int
 	// notice shows a notification on this computer.
 	notice func(title, text string)
+	// checkTelegramKey asks Telegram whether it knows a key.
+	checkTelegramKey func(ctx context.Context, id int, hash string) error
 	// giveUp ends all waiting for Signal.
 	giveUp context.CancelFunc
 }
@@ -118,6 +124,8 @@ func New(cfg *config.Config, log zerolog.Logger) (*App, error) {
 		signalReady: make(chan struct{}, 1),
 		ready:       make(chan struct{}),
 		notice:      desktopNotice,
+
+		checkTelegramKey: checkTelegramKey,
 	}
 	a.Signal = &signalcli.Client{Command: []string{cfg.SignalCLI}, ConfigDir: signalDir, Log: log}
 	a.Hub = &front.Hub{Signal: a.Signal, Store: store, Media: media, Log: log}
@@ -137,11 +145,8 @@ func New(cfg *config.Config, log zerolog.Logger) (*App, error) {
 
 // Run blocks until ctx ends.
 func (a *App) Run(ctx context.Context) error {
-	for _, name := range a.Config.Networks {
-		connector, overrides := a.connectorFor(name)
-		if err := a.addNetwork(ctx, name, connector, overrides); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
+	if err := a.addNetworks(ctx); err != nil {
+		return err
 	}
 	var wg sync.WaitGroup
 	// Signal stops last, so that what the networks still hand over can be delivered.
@@ -192,7 +197,7 @@ func (a *App) Run(ctx context.Context) error {
 
 // notifyBlocked uses a desktop notification, as Signal is what isn't working.
 func (a *App) notifyBlocked() {
-	go a.notice("Messages are on hold", "Signal needs you to confirm something. Open the only-signal control panel.")
+	go a.notice(i18n.T("Messages are on hold"), i18n.T("Signal needs you to confirm something. Open the only-signal control panel."))
 }
 
 // noticeSignalDown is called every minute. When signal-cli keeps failing, such as after
@@ -205,7 +210,7 @@ func (a *App) noticeSignalDown(err error) {
 		return
 	}
 	if a.signalDown++; a.signalDown == 5 {
-		go a.notice("Messages are on hold", "signal-cli doesn't work. Open the only-signal control panel.\n"+err.Error())
+		go a.notice(i18n.T("Messages are on hold"), i18n.T("signal-cli doesn't work. Open the only-signal control panel.")+"\n"+err.Error())
 	}
 }
 
@@ -254,7 +259,7 @@ func (a *App) wake() {
 func (a *App) awaitConnections(ctx context.Context, limit time.Duration) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	for _, name := range a.Config.Networks {
+	for _, name := range a.switchedOn() {
 		for {
 			if _, err := a.login(ctx, name); err != nil {
 				break
@@ -278,7 +283,7 @@ func (a *App) connectorFor(name string) (bridgev2.NetworkConnector, map[string]a
 	switch name {
 	case "whatsapp":
 		return &whatsapp.WhatsAppConnector{}, map[string]any{
-			"displayname_template":    `{{or .FullName .BusinessName .PushName .Phone .RedactedPhone "Unknown"}}`,
+			"displayname_template":    fmt.Sprintf(`{{or .FullName .BusinessName .PushName .Phone .RedactedPhone %q}}`, i18n.T("Unknown")),
 			"enable_status_broadcast": false,
 			"history_sync":            map[string]any{"max_initial_conversations": 0},
 		}
@@ -290,6 +295,8 @@ func (a *App) connectorFor(name string) (bridgev2.NetworkConnector, map[string]a
 		return &telegram.TelegramConnector{}, map[string]any{
 			"api_id": a.Config.TelegramAPIID, "api_hash": a.Config.TelegramAPIHash,
 			"sync": map[string]any{"create_limit": 0, "login_sync_limit": 0},
+			// Signal can't play most of them, but it can show moving pictures.
+			"animated_sticker": map[string]any{"convert_from_webm": true},
 		}
 	case "discord":
 		return &discord.DiscordConnector{}, map[string]any{
@@ -375,6 +382,8 @@ func (a *App) startNetworks(ctx context.Context) {
 	if !a.paired() {
 		return
 	}
+	a.starting.Lock()
+	defer a.starting.Unlock()
 	a.mu.Lock()
 	if a.started {
 		a.mu.Unlock()
@@ -382,20 +391,28 @@ func (a *App) startNetworks(ctx context.Context) {
 	}
 	a.started = true
 	a.mu.Unlock()
-	for _, name := range a.Config.Networks {
-		n := a.network(name)
-		if _, ok := a.Hub.Since(ctx, name); !ok {
-			a.connectedNow(ctx, name)
-		}
-		if err := n.bridge.Start(a.Log.WithContext(ctx)); err != nil {
-			a.Log.Err(err).Str("network", name).Msg("Failed to start network")
-			a.mu.Lock()
-			n.err = err
-			a.mu.Unlock()
-			go a.tell(ctx, "⚠️ "+DisplayNames[name]+" could not be started, so its messages don't reach you. Restarting only-signal may help.\n\nReason: "+err.Error())
-		}
+	for _, n := range a.prepared() {
+		a.startNetwork(ctx, n)
 	}
 	a.Hub.ReportMissed(ctx)
+}
+
+func (a *App) startNetwork(ctx context.Context, n *network) {
+	if _, ok := a.Hub.Since(ctx, n.name); !ok {
+		a.connectedNow(ctx, n.name)
+	}
+	if err := n.bridge.Start(a.Log.WithContext(ctx)); err != nil {
+		a.Log.Err(err).Str("network", n.name).Msg("Failed to start network")
+		a.mu.Lock()
+		n.err = err
+		a.mu.Unlock()
+		go a.tell(ctx, i18n.T("⚠️ %s could not be started, so its messages don't reach you. Restarting only-signal may help.", DisplayNames[n.name])+reason(err.Error()))
+	}
+}
+
+// reason is why something went wrong, below the news that it did.
+func reason(why string) string {
+	return "\n\n" + i18n.T("Reason: %s", i18n.Library(why))
 }
 
 // connectedNow keeps everything older than this moment out of Signal. The few minutes
@@ -541,7 +558,7 @@ func (a *App) handlePairing(ctx context.Context, env *signalcli.Envelope) {
 	a.Hub.SetIdentity(account, env.SourceUUID)
 	// Until now the bot had to be findable by number, or the code could not be sent.
 	a.setFindable(ctx, false)
-	go a.tell(ctx, "✅ Paired. Only you can use this bridge.\n\nConnect your accounts in the control panel on your computer, then send help here to see what I can do.")
+	go a.tell(ctx, i18n.T("✅ Paired. Only you can use this bridge.\n\nConnect your accounts in the control panel on your computer, then send help here to see what I can do."))
 	a.wake()
 }
 
@@ -574,7 +591,7 @@ func (a *App) unpair(ctx context.Context) error {
 	return nil
 }
 
-var errNothingToSolve = errors.New("there is nothing to solve right now")
+var errNothingToSolve = i18n.Error("there is nothing to solve right now")
 
 // solve clears whatever stops Signal from delivering messages.
 func (a *App) solve(ctx context.Context, captcha string) error {
@@ -635,12 +652,12 @@ func (a *App) onStatus(n *network, state *status.BridgeState) {
 		a.findAccount()
 	}
 	if back {
-		go a.tell(context.Background(), "✅ "+DisplayNames[n.name]+" is connected again.")
+		go a.tell(context.Background(), i18n.T("✅ %s is connected again.", DisplayNames[n.name]))
 	}
 	if state.StateEvent == status.StateBadCredentials && before != state.StateEvent {
-		text := fmt.Sprintf("⚠️ %s has disconnected this bridge, so its messages no longer reach you. Connect it again in the control panel.", DisplayNames[n.name])
+		text := i18n.T("⚠️ %s has disconnected this bridge, so its messages no longer reach you. Connect it again in the control panel.", DisplayNames[n.name])
 		if detail != "" {
-			text += "\n\nReason: " + detail
+			text += reason(detail)
 		}
 		go a.tell(context.Background(), text)
 	}
@@ -661,7 +678,7 @@ func (a *App) warnAboutOutages(ctx context.Context, now time.Time) {
 		}
 		n.warned = true
 		since := n.downSince
-		text := fmt.Sprintf("⚠️ %s can't be reached since %s, so its messages don't arrive. I keep trying, and will tell you when it works again.",
+		text := i18n.T("⚠️ %s can't be reached since %s, so its messages don't arrive. I keep trying, and will tell you when it works again.",
 			DisplayNames[n.name], since.Format("15:04"))
 		go func() {
 			// If Signal can't be reached either, it is the internet connection that is
@@ -687,12 +704,17 @@ func (a *App) user(ctx context.Context, n *network) (*bridgev2.User, error) {
 	return user, err
 }
 
-var errNotConnected = errors.New("not connected")
+var errNotConnected = i18n.Error("not connected")
+
+// errOff is for a network that isn't in the settings file.
+func errOff(name string) error {
+	return i18n.Errorf("%s is switched off. Turn it on in the control panel.", DisplayNames[name])
+}
 
 func (a *App) login(ctx context.Context, name string) (*bridgev2.UserLogin, error) {
 	n := a.network(name)
 	if n == nil {
-		return nil, fmt.Errorf("%s is not switched on in the settings file", name)
+		return nil, errOff(name)
 	}
 	if !a.isStarted() {
 		return nil, front.ErrNotSetUp
@@ -703,7 +725,7 @@ func (a *App) login(ctx context.Context, name string) (*bridgev2.UserLogin, erro
 	}
 	login := user.GetDefaultLogin()
 	if login == nil || login.Client == nil {
-		return nil, fmt.Errorf("%s is %w", DisplayNames[name], errNotConnected)
+		return nil, i18n.Errorf("%s is %w", DisplayNames[name], errNotConnected)
 	}
 	return login, nil
 }

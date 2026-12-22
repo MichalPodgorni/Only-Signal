@@ -17,6 +17,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"only-signal/internal/i18n"
 )
 
 // Archive is a .zip or .tar.gz with everything inside one top folder.
@@ -41,7 +43,7 @@ func (a Archive) Ensure(ctx context.Context, dir string, downloading func()) (st
 	defer os.RemoveAll(tmp)
 	file := filepath.Join(tmp, "archive")
 	if err = a.download(ctx, file); err != nil {
-		return "", fmt.Errorf("downloading %s: %w", a.Name, err)
+		return "", i18n.Errorf("downloading %s: %w", a.Name, err)
 	}
 	out := filepath.Join(tmp, "out")
 	if err = os.Mkdir(out, 0o700); err != nil {
@@ -53,7 +55,7 @@ func (a Archive) Ensure(ctx context.Context, dir string, downloading func()) (st
 		err = untar(file, out)
 	}
 	if err != nil {
-		return "", fmt.Errorf("unpacking %s: %w", a.Name, err)
+		return "", i18n.Errorf("unpacking %s: %w", a.Name, err)
 	}
 	// Only a complete folder ever gets the final name.
 	return final, os.Rename(out, final)
@@ -70,7 +72,7 @@ func (a Archive) download(ctx context.Context, file string) (err error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("the server answered %s", resp.Status)
+		return i18n.Errorf("the server answered %s", resp.Status)
 	}
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -82,7 +84,7 @@ func (a Archive) download(ctx context.Context, file string) (err error) {
 		return err
 	}
 	if got := hex.EncodeToString(sum.Sum(nil)); got != a.SHA256 {
-		return fmt.Errorf("this is not the expected file (checksum %s)", got)
+		return i18n.Errorf("this is not the expected file (checksum %s)", got)
 	}
 	return nil
 }

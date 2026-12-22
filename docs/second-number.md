@@ -1,5 +1,7 @@
 # Getting a second phone number
 
+**English** · [Polski](second-number.pl.md)
+
 The bot needs its own Signal account, and so its own phone number. The number only has to receive **one SMS or one call**. After that the bot runs on your computer, so you don't need a second phone.
 
 ## What to use

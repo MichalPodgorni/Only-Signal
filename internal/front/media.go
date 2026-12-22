@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"maunium.net/go/mautrix/id"
+
+	"only-signal/internal/i18n"
 )
 
 const maxMedia = 100 << 20 // Signal's own attachment limit
@@ -83,7 +85,7 @@ func (m *Media) Save(avatar bool, name string, fill func(*os.File) (string, erro
 	info, statErr := f.Stat()
 	err = errors.Join(err, statErr, f.Close())
 	if err == nil && info.Size() > maxMedia {
-		err = fmt.Errorf("file is larger than Signal's %d MB limit", maxMedia>>20)
+		err = i18n.Errorf("file is larger than Signal's %d MB limit", maxMedia>>20)
 	}
 	if err == nil {
 		if newName != "" {

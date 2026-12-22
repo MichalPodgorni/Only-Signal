@@ -10,6 +10,7 @@ import (
 
 	"only-signal/internal/config"
 	"only-signal/internal/fetch"
+	"only-signal/internal/i18n"
 )
 
 const defaultCommand = "start" // what a double-click does
@@ -48,7 +49,7 @@ func beforeExit() {
 	if len(os.Args) > 1 {
 		return
 	}
-	fmt.Fprint(os.Stderr, "\nPress Enter to close this window.")
+	fmt.Fprint(os.Stderr, "\n"+i18n.T("Press Enter to close this window."))
 	_, _ = fmt.Scanln()
 }
 
@@ -60,7 +61,7 @@ func findSignalCLI(ctx context.Context, cfg *config.Config) ([]string, error) {
 	var dirs []string
 	for _, a := range []fetch.Archive{java, signalCLI} {
 		dir, err := a.Ensure(ctx, tools, func() {
-			fmt.Fprintf(os.Stderr, "First start: downloading %s. This can take a few minutes...\n", a.Name)
+			fmt.Fprintln(os.Stderr, i18n.T("First start: downloading %s. This can take a few minutes...", a.Name))
 		})
 		if err != nil {
 			return nil, err

@@ -1,5 +1,7 @@
 # Running it on a home server
 
+**English** · [Polski](homelab.pl.md)
+
 The bridge has to run all the time, so a small server that is always on suits it better than a PC. This works on ZimaOS, CasaOS and any x86-64 Linux with Docker. ARM boards such as a Raspberry Pi aren't supported, because signal-cli ships its native library only for x86-64. Older processors work: the image uses signal-cli's Java version, which needs no AVX2.
 
 The control panel stays on the server's own `127.0.0.1`, so nobody else on your network can reach it. You open it from your computer through SSH.
@@ -61,6 +63,7 @@ Then start it on the server as in step 2. Once it works, delete the copy on your
 | Logs | `sudo docker logs only-signal` |
 | Update | Copy the new code over, then `sudo docker compose up -d --build` in `packaging` |
 | Settings | Edit `/DATA/AppData/only-signal/config/config.yaml`, then `sudo docker restart only-signal` |
+| Send yourself a message | `sudo docker exec only-signal only-signal tell "Backup finished"` |
 
 There are no desktop notifications on a server. Docker marks the container *unhealthy* when Signal or signal-cli stops working, and the ZimaOS dashboard shows it. Problems with a network still arrive as Signal messages.
 

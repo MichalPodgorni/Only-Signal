@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -15,9 +16,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"only-signal/internal/config"
+	"only-signal/internal/front"
+	"only-signal/internal/i18n"
 	"only-signal/internal/signalcli"
 )
 
@@ -65,7 +70,7 @@ func NewPanelToken(dataDir string) (string, error) {
 }
 
 // ErrNotRunning means no bridge answers, so the panel can't be opened.
-var ErrNotRunning = errors.New("only-signal isn't running. Start it with: only-signal run")
+var ErrNotRunning = i18n.Error("only-signal isn't running. Start it with: only-signal run")
 
 // Proof shows that the server knows the password without sending it, so "open"
 // never hands the password to some other program that took the port.
@@ -112,7 +117,7 @@ func Listen(addr string) (net.Listener, error) {
 		return nil, err
 	}
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-		return nil, errors.New("listen: only addresses on this computer are allowed, such as 127.0.0.1:8377")
+		return nil, i18n.Error("listen: only addresses on this computer are allowed, such as 127.0.0.1:8377")
 	}
 	return net.Listen("tcp", addr)
 }
@@ -124,19 +129,19 @@ func (a *App) Handler(token string) http.Handler {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(page)
+		_, _ = w.Write(bytes.Replace(page, []byte(`lang="en"`), []byte(`lang="`+i18n.Language()+`"`), 1))
 	})
 	handle := func(pattern string, fn func(ctx context.Context, in map[string]string) (any, error)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			given := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if subtle.ConstantTimeCompare([]byte(given), []byte(token)) != 1 {
-				reply(w, http.StatusUnauthorized, map[string]string{"error": "Open the panel with: only-signal open"})
+				reply(w, http.StatusUnauthorized, map[string]string{"error": i18n.T("Open the panel with: only-signal open")})
 				return
 			}
 			ctx, in := r.Context(), map[string]string{}
 			if r.Method == http.MethodPost {
 				if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<18)).Decode(&in); err != nil {
-					reply(w, http.StatusBadRequest, map[string]string{"error": "unreadable request"})
+					reply(w, http.StatusBadRequest, map[string]string{"error": i18n.T("unreadable request")})
 					return
 				}
 				// An action goes on when the browser tab is closed. Stopping halfway could
@@ -150,7 +155,7 @@ func (a *App) Handler(token string) http.Handler {
 			}
 			out, err := fn(a.Log.WithContext(ctx), in)
 			if err != nil {
-				reply(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+				reply(w, http.StatusUnprocessableEntity, map[string]string{"error": i18n.Library(err.Error())})
 				return
 			}
 			if out == nil {
@@ -166,7 +171,7 @@ func (a *App) Handler(token string) http.Handler {
 	mux.HandleFunc("POST /api/session", func(w http.ResponseWriter, r *http.Request) {
 		var in map[string]string
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in); err != nil || !a.useLaunchCode(in["code"]) {
-			reply(w, http.StatusUnauthorized, map[string]string{"error": "This link was already used. Open the panel again with: only-signal open"})
+			reply(w, http.StatusUnauthorized, map[string]string{"error": i18n.T("This link was already used. Open the panel again with: only-signal open")})
 			return
 		}
 		reply(w, http.StatusOK, map[string]string{"token": token})
@@ -228,6 +233,20 @@ func (a *App) Handler(token string) http.Handler {
 	handle("POST /api/private", func(ctx context.Context, in map[string]string) (any, error) {
 		return a.harden(ctx, in["network"])
 	})
+	handle("POST /api/networks/on", func(ctx context.Context, in map[string]string) (any, error) {
+		return nil, a.turnOn(ctx, in["network"], in["api_id"], in["api_hash"])
+	})
+	handle("POST /api/language", func(_ context.Context, in map[string]string) (any, error) {
+		return nil, a.setLanguage(in["language"])
+	})
+	handle("POST /api/tell", func(ctx context.Context, in map[string]string) (any, error) {
+		if !a.paired() {
+			return nil, front.ErrNotSetUp
+		}
+		ctx, cancel := context.WithTimeout(ctx, TellLimit)
+		defer cancel()
+		return nil, a.Hub.Tell(ctx, in["text"])
+	})
 	handle("POST /api/tick", func(ctx context.Context, in map[string]string) (any, error) {
 		return nil, a.tick(ctx, in["network"], in["item"], in["done"] == "true")
 	})
@@ -250,6 +269,9 @@ func reply(w http.ResponseWriter, code int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
+// TellLimit is how long the "tell" command keeps trying.
+const TellLimit = 30 * time.Second
+
 type networkView struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
@@ -260,6 +282,12 @@ type networkView struct {
 	SettingsURL string     `json:"settingsURL"`
 	Checklist   []Item     `json:"checklist"`
 	Automatic   bool       `json:"automatic"`
+}
+
+// offView is a network that can be turned on.
+type offView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // State is everything the control panel shows.
@@ -274,6 +302,8 @@ type State struct {
 	LinkImage   string        `json:"linkImage,omitempty"`
 	LinkError   string        `json:"linkError,omitempty"`
 	Networks    []networkView `json:"networks"`
+	Off         []offView     `json:"off"`
+	Language    string        `json:"language"`
 }
 
 func (a *App) state(ctx context.Context) State {
@@ -281,7 +311,7 @@ func (a *App) state(ctx context.Context) State {
 	a.mu.Lock()
 	linkURI, linkErr, code := a.linkURI, a.linkErr, a.pairCode
 	a.mu.Unlock()
-	st := State{HasAccount: account.ID() != "", AccountAway: a.Hub.Away(), Account: account.ID(), Paired: a.paired(), Blocked: a.Hub.Blocked().Kind, LinkError: linkErr}
+	st := State{HasAccount: account.ID() != "", AccountAway: a.Hub.Away(), Account: account.ID(), Paired: a.paired(), Blocked: a.Hub.Blocked().Kind, LinkError: linkErr, Language: i18n.Language()}
 	if err := a.Signal.LastError(); err != nil {
 		st.SignalError = err.Error()
 	}
@@ -291,7 +321,13 @@ func (a *App) state(ctx context.Context) State {
 	if st.HasAccount && !st.Paired {
 		st.PairCode = code
 	}
-	for _, name := range a.Config.Networks {
+	on := a.switchedOn()
+	for _, name := range config.AllNetworks {
+		if !slices.Contains(on, name) {
+			st.Off = append(st.Off, offView{name, DisplayNames[name]})
+		}
+	}
+	for _, name := range on {
 		_, err := a.login(ctx, name)
 		st.Networks = append(st.Networks, networkView{
 			ID: name, Name: DisplayNames[name], Status: a.networkStatus(ctx, name), LoggedIn: err == nil,
@@ -312,7 +348,7 @@ func (a *App) linkSignal(ctx context.Context) error {
 		return err
 	}
 	if u, err := url.Parse(res.URI); err != nil || u.Scheme != "sgnl" {
-		return errors.New("signal-cli returned an unexpected link")
+		return i18n.Error("signal-cli returned an unexpected link")
 	}
 	a.mu.Lock()
 	a.linkURI, a.linkErr = res.URI, ""

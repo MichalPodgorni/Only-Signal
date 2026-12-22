@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+
+	"only-signal/internal/i18n"
 )
 
 type Envelope struct {
@@ -111,11 +113,11 @@ type RPCError struct {
 func (e *RPCError) Error() string { return e.Message }
 
 // ErrNotRunning is returned while signal-cli is (re)starting.
-var ErrNotRunning = errors.New("signal-cli is not running")
+var ErrNotRunning = i18n.Error("signal-cli is not running")
 
 // ErrInterrupted is returned when signal-cli stopped before answering, so nobody
 // knows whether it did what was asked.
-var ErrInterrupted = errors.New("signal-cli stopped before answering")
+var ErrInterrupted = i18n.Error("signal-cli stopped before answering")
 
 // Error codes of signal-cli that are worth telling apart.
 const (
@@ -195,7 +197,7 @@ func (c *Client) Run(ctx context.Context) {
 			continue
 		}
 		if err == nil {
-			err = errors.New("signal-cli stopped")
+			err = i18n.Error("signal-cli stopped")
 		}
 		c.mu.Lock()
 		c.lastErr = err
@@ -214,7 +216,7 @@ func (c *Client) Run(ctx context.Context) {
 
 var (
 	// errHung means signal-cli was running but no longer did anything.
-	errHung = errors.New("signal-cli stopped responding")
+	errHung = i18n.Error("signal-cli stopped responding")
 	// errRestart means it was ended on purpose, by Restart.
 	errRestart = errors.New("signal-cli is restarting")
 )

@@ -9,6 +9,7 @@ import (
 
 	"only-signal/internal/app"
 	"only-signal/internal/config"
+	"only-signal/internal/i18n"
 )
 
 // report is what "status" prints. It leaves out phone numbers, account names and the
@@ -28,23 +29,23 @@ type networkReport struct {
 	Text      string `json:"text"`
 }
 
-var errUnhealthy = errors.New("something needs your attention. Open the control panel with: only-signal open")
+var errUnhealthy = i18n.Error("something needs your attention. Open the control panel with: only-signal open")
 
 func makeReport(st *app.State) report {
 	r := report{Running: true, Signal: "ok", Networks: []networkReport{}}
 	switch {
 	case st.SignalError != "":
-		r.Signal = "signal-cli isn't running: " + st.SignalError
+		r.Signal = i18n.T("signal-cli isn't running: %s", st.SignalError)
 	case st.AccountAway:
-		r.Signal = "on hold: the bot's Signal account can't be reached. That's normal without an internet connection, and it keeps trying"
+		r.Signal = i18n.T("on hold: the bot's Signal account can't be reached. That's normal without an internet connection, and it keeps trying")
 	case !st.HasAccount:
-		r.Signal = "not set up: the bot has no Signal account yet"
+		r.Signal = i18n.T("not set up: the bot has no Signal account yet")
 	case !st.Paired:
-		r.Signal = "not set up: your own Signal isn't paired yet"
+		r.Signal = i18n.T("not set up: your own Signal isn't paired yet")
 	case st.Blocked == "captcha":
-		r.Signal = "on hold: Signal wants a captcha"
+		r.Signal = i18n.T("on hold: Signal wants a captcha")
 	case st.Blocked == "identity":
-		r.Signal = "on hold: your safety number changed"
+		r.Signal = i18n.T("on hold: your safety number changed")
 	}
 	r.OK = r.Signal == "ok"
 	for _, n := range st.Networks {
@@ -61,12 +62,12 @@ func printStatus(cfg *config.Config, asJSON bool, out io.Writer) error {
 	p, err := connectPanel(cfg)
 	if err == nil {
 		var st app.State
-		if err = p.get(http.MethodGet, "/api/state", &st); err != nil {
-			return fmt.Errorf("could not read the status: %w", err)
+		if err = p.call(http.MethodGet, "/api/state", nil, &st); err != nil {
+			return i18n.Errorf("could not read the status: %w", err)
 		}
 		r = makeReport(&st)
 	} else if errors.Is(err, app.ErrNotRunning) {
-		r = report{Signal: "unknown", Networks: []networkReport{}}
+		r = report{Signal: i18n.T("unknown"), Networks: []networkReport{}}
 	} else {
 		return err
 	}

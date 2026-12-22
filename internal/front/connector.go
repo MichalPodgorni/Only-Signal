@@ -20,6 +20,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"only-signal/internal/i18n"
 	"only-signal/internal/signalcli"
 )
 
@@ -90,13 +91,13 @@ func (c *Connector) Deliver(ctx context.Context, evt *event.Event) {
 	switch evt.Type {
 	case event.EventMessage:
 		c.onTheWay.add(evt.ID)
-		what.What = "a message"
+		what.What = i18n.N("a message")
 		if evt.Content.AsMessage().RelatesTo.GetReplaceID() != "" {
-			what.What = "a correction"
+			what.What = i18n.N("a correction")
 		}
 	case event.EventRedaction:
 		if ref, ok := ParseID(evt.Redacts); ok && ref.Reactor == 0 {
-			what.What = "a deletion"
+			what.What = i18n.N("a deletion")
 		}
 	}
 	if what.What != "" {
@@ -227,6 +228,7 @@ func (c *Connector) SendMessageStatus(ctx context.Context, ms *bridgev2.MessageS
 	if reason == "" {
 		reason = string(ms.ErrorReason)
 	}
+	reason = i18n.Library(reason)
 	missing := errors.Is(ms.InternalError, bridgev2.ErrTargetMessageNotFound)
 	if missing || errors.Is(ms.InternalError, bridgev2.ErrTargetMessagePending) {
 		if c.onTheWay.keep(bridgev2.GetMatrixEventFromContext(ctx)) {
@@ -238,19 +240,19 @@ func (c *Connector) SendMessageStatus(ctx context.Context, ms *bridgev2.MessageS
 			c.delivered(ctx, info.SourceEventID)
 			return // deleted there, or it never arrived: there is nothing left to do
 		}
-		reason = "the message you changed isn't there. Send it as a new one."
+		reason = i18n.T("the message you changed isn't there. Send it as a new one.")
 	}
-	what := "Not delivered"
+	what := i18n.N("Not delivered: %s")
 	switch info.EventType {
 	case event.EventReaction:
-		what = "Reaction not delivered"
+		what = i18n.N("Reaction not delivered: %s")
 	case event.EventRedaction:
-		what = "Not deleted on the other side"
+		what = i18n.N("Not deleted on the other side: %s")
 	case event.EventMessage:
 	default:
 		return
 	}
-	text := what + ": " + reason
+	text := i18n.T(what, reason)
 	if _, ok := ParseID(info.SourceEventID); ok && info.EventType == event.EventMessage {
 		if mine := c.recent.get(info.SourceEventID); mine != "…" {
 			text += "\n" + quoteLines(mine)

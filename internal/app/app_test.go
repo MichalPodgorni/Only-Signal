@@ -435,8 +435,14 @@ func TestRealConnectorsLoad(t *testing.T) {
 		if err := a.network(name).bridge.StartConnectors(context.Background()); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		if len(a.flows(name)) == 0 {
+		flows := a.flows(name)
+		if len(flows) == 0 {
 			t.Errorf("%s has no usable login", name)
+		}
+		for _, flow := range flows {
+			if name == "telegram" && flow.ID != "phone" && flow.ID != "qr" {
+				t.Errorf("Telegram offers %q", flow.Name)
+			}
 		}
 		a.network(name).bridge.StopWithTimeout(time.Second)
 	}

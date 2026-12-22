@@ -3,6 +3,7 @@ module only-signal
 go 1.27.5
 
 require (
+	github.com/cenkalti/backoff/v4 v4.3.0
 	github.com/rs/zerolog v1.35.1
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	go.mau.fi/mautrix-discord v0.7.6-0.20261217115447-6f58c6841db8
@@ -28,7 +29,6 @@ require (
 	github.com/bytemare/cryptotools v0.0.0-20210309005813-f9985b05742f // indirect
 	github.com/bytemare/opaque v0.0.0-20210310201842-16a10d180656 // indirect
 	github.com/bytemare/voprf v0.0.0-20210221170502-f0af88d24d16 // indirect
-	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/coder/websocket v1.8.16 // indirect
 	github.com/coreos/go-systemd/v22 v22.7.0 // indirect

@@ -18,8 +18,14 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"only-signal/internal/i18n"
 	"only-signal/internal/signalcli"
 )
+
+// Names are what people call the networks.
+var Names = map[string]string{
+	"whatsapp": "WhatsApp", "messenger": "Messenger", "instagram": "Instagram", "telegram": "Telegram", "discord": "Discord",
+}
 
 // Labels are added to group names so you can tell networks apart.
 var Labels = map[string]string{"whatsapp": "WA", "messenger": "FB", "instagram": "IG", "telegram": "TG", "discord": "DC"}
@@ -28,7 +34,7 @@ type RPC interface {
 	Call(ctx context.Context, method string, params map[string]any, result any) error
 }
 
-var ErrNotSetUp = errors.New("Signal is not set up yet")
+var ErrNotSetUp = i18n.Error("Signal is not set up yet")
 
 // Hub is the Signal side, shared by all networks.
 type Hub struct {
@@ -95,7 +101,7 @@ func (h *Hub) Identity() (account signalcli.Account, owner string) {
 
 // ErrAway means signal-cli didn't load the bot's account, normally because there was no
 // internet connection when it started.
-var ErrAway = errors.New("the bot's Signal account can't be reached")
+var ErrAway = i18n.Error("the bot's Signal account can't be reached")
 
 // SetAway holds back what is meant for Signal while the bot's account can't be used.
 // What the owner writes is still handled, as the account itself is the same.
@@ -209,9 +215,9 @@ func (h *Hub) SetBlocked(b Blocked) {
 }
 
 var (
-	errNobody   = errors.New("nobody is in the Signal group")
-	errStopping = errors.New("only-signal was stopped")
-	errReplaced = errors.New("the bot has a new owner or a new account")
+	errNobody   = i18n.Error("nobody is in the Signal group")
+	errStopping = i18n.Error("only-signal was stopped")
+	errReplaced = i18n.Error("the bot has a new owner or a new account")
 	// How long to keep trying to deliver a message while Signal is unreachable.
 	sendPatience = 15 * time.Minute
 )
@@ -308,7 +314,7 @@ func (h *Hub) persist(ctx context.Context, method string, params map[string]any)
 		}
 		retry := failed == "NETWORK_FAILURE" || failed == "RATE_LIMIT_FAILURE" || failed == "IDENTITY_FAILURE" || canRetry(err)
 		if failed != "" {
-			err = fmt.Errorf("Signal did not accept the message: %s", failed)
+			err = i18n.Errorf("Signal did not accept the message: %s", failed)
 		}
 		if !retry {
 			return 0, err
@@ -350,12 +356,13 @@ func (h *Hub) chatName(ctx context.Context, roomID id.RoomID) string {
 	if room, err := h.Store.Room(ctx, roomID); err == nil && room != nil {
 		return groupName(room)
 	}
-	return "A chat that is gone"
+	return i18n.T("A chat that is gone")
 }
 
-func shorten(lines []string, what string) string {
+// shorten leaves out what is too much for one message, and says how much in the words of more.
+func shorten(lines []string, more string) string {
 	if len(lines) > 30 {
-		lines = append(lines[:30], fmt.Sprintf("and %d more%s", len(lines)-30, what))
+		lines = append(lines[:30], i18n.T(more, len(lines)-30))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -375,7 +382,7 @@ func (h *Hub) tellMissed(ctx context.Context) (done bool) {
 		return true
 	}
 	slices.Sort(lines)
-	if err = h.Tell(ctx, "⚠️ Some messages couldn't be delivered to Signal. Look in the original app for:\n"+shorten(lines, " chats")); err != nil {
+	if err = h.Tell(ctx, i18n.T("⚠️ Some messages couldn't be delivered to Signal. Look in the original app for:")+"\n"+shorten(lines, i18n.N("and %d more chats"))); err != nil {
 		return false
 	}
 	if err = h.Store.ForgetMissed(ctx, counts); err != nil {
@@ -396,9 +403,9 @@ func (h *Hub) tellCutOff(ctx context.Context) (done bool) {
 	}
 	var lines []string
 	for _, one := range cutOff {
-		lines = append(lines, fmt.Sprintf("• %s: %s, %s", h.chatName(ctx, one.Room), one.What, clock(time.UnixMilli(one.At), time.Now())))
+		lines = append(lines, fmt.Sprintf("• %s: %s, %s", h.chatName(ctx, one.Room), i18n.T(one.What), clock(time.UnixMilli(one.At), time.Now())))
 	}
-	err = h.Tell(ctx, "⚠️ only-signal was stopped while this was on its way from you. Look in the original app whether it arrived, and do it again if not:\n"+shorten(lines, ""))
+	err = h.Tell(ctx, i18n.T("⚠️ only-signal was stopped while this was on its way from you. Look in the original app whether it arrived, and do it again if not:")+"\n"+shorten(lines, i18n.N("and %d more")))
 	if err != nil {
 		return false
 	}
@@ -437,7 +444,7 @@ func (h *Hub) queue(ctx context.Context, room id.RoomID) (leave func(), err erro
 	case line <- struct{}{}:
 		return func() { <-line }, nil
 	case <-ctx.Done():
-		return nil, fmt.Errorf("earlier messages are still waiting: %w", ctx.Err())
+		return nil, i18n.Errorf("earlier messages are still waiting: %w", ctx.Err())
 	}
 }
 
@@ -509,7 +516,7 @@ func (h *Hub) sendDirect(ctx context.Context, roomID id.RoomID, params map[strin
 		}
 	}
 	// Their words are quoted, so nothing they write can pass for the bridge's own.
-	direct["message"] = fmt.Sprintf("%s wrote (accept the group invitation to answer):\n%s", groupName(room), quoteLines(fmt.Sprint(params["message"])))
+	direct["message"] = i18n.T("%s wrote (accept the group invitation to answer):\n%s", groupName(room), quoteLines(fmt.Sprint(params["message"])))
 	return h.send(ctx, direct)
 }
 
@@ -525,7 +532,7 @@ func (h *Hub) Warn(ctx context.Context, room *Room, text string) {
 }
 
 func (h *Hub) warn(ctx context.Context, room *Room, text string) (told bool) {
-	about := "a chat"
+	about := i18n.T("a chat")
 	if room != nil {
 		about = groupName(room)
 	}
@@ -599,7 +606,7 @@ func (r *Room) Title() string {
 			return name
 		}
 	}
-	return "Unnamed chat"
+	return i18n.T("Unnamed chat")
 }
 
 // Rename gives a chat the owner's own name, which the other side can't change or
@@ -614,7 +621,7 @@ func (h *Hub) Rename(ctx context.Context, roomID id.RoomID, alias string) error 
 	})
 }
 
-var errHidden = errors.New("this chat is hidden")
+var errHidden = i18n.Error("this chat is hidden")
 
 // Hide stops bringing a chat into Signal and leaves its group, until Unhide. Just
 // leaving the group isn't enough, as the next message would make a new one.
@@ -671,7 +678,7 @@ func (h *Hub) ensureGroup(ctx context.Context, roomID id.RoomID) (string, error)
 	if err != nil {
 		return "", err
 	} else if room == nil {
-		return "", fmt.Errorf("unknown chat %s", roomID)
+		return "", i18n.Errorf("unknown chat %s", roomID)
 	} else if room.Hidden {
 		return "", errHidden
 	} else if room.GroupID != "" {
@@ -714,12 +721,12 @@ func (h *Hub) ensureGroup(ctx context.Context, roomID id.RoomID) (string, error)
 		break
 	}
 	if err == nil && res.GroupID == "" {
-		err = errors.New("signal-cli returned no group ID")
+		err = i18n.Error("signal-cli returned no group ID")
 	} else if err == nil && !h.unchanged(account, owner) {
 		err = errReplaced
 	}
 	if err != nil {
-		return "", fmt.Errorf("could not create the Signal group: %w", err)
+		return "", i18n.Errorf("could not create the Signal group: %w", err)
 	}
 	room.GroupID = res.GroupID
 	return room.GroupID, h.Store.PutRoom(ctx, room)
@@ -789,14 +796,14 @@ func (h *Hub) HandleEnvelope(account string, env *signalcli.Envelope) {
 	}
 	conn := h.Connector(room.Network)
 	if conn == nil {
-		h.refuse(ctx, room, msg, room.Network+" is switched off in the settings file.")
+		h.refuse(ctx, room, msg, i18n.T("%s is switched off. Turn it on in the control panel.", Names[room.Network]))
 		return
 	}
 	if msg.Timestamp == 0 {
 		msg.Timestamp = env.Timestamp
 	}
 	if !h.takeLongText(msg) {
-		h.refuse(ctx, room, msg, "the text is long, and Signal only handed over the start of it. Send it again, or in two parts.")
+		h.refuse(ctx, room, msg, i18n.T("the text is long, and Signal only handed over the start of it. Send it again, or in two parts."))
 		return
 	}
 	if env.EditMessage == nil && strings.HasPrefix(msg.Message, "/") && len(msg.Attachments) == 0 &&
@@ -805,7 +812,7 @@ func (h *Hub) HandleEnvelope(account string, env *signalcli.Envelope) {
 	}
 	if err := conn.failure(); err != nil {
 		// The engine would take the message and never do anything with it.
-		h.refuse(ctx, room, msg, "this network could not be started ("+err.Error()+"). Restarting only-signal may help.")
+		h.refuse(ctx, room, msg, i18n.T("this network could not be started (%s). Restarting only-signal may help.", i18n.Library(err.Error())))
 		return
 	}
 	onlyMention := false
@@ -815,14 +822,14 @@ func (h *Hub) HandleEnvelope(account string, env *signalcli.Envelope) {
 	}
 	if what := unsupported(msg); what != "" || onlyMention {
 		if what == "" {
-			what = "mentions can't be sent from Signal. Write the name as text."
+			what = i18n.T("mentions can't be sent from Signal. Write the name as text.")
 		}
 		h.refuse(ctx, room, msg, what)
 		return
 	}
 	for _, att := range msg.Attachments {
 		if !h.Media.Has(IncomingURI(att.ID)) {
-			h.refuse(ctx, room, msg, "Signal didn't hand over the file. Send it again.")
+			h.refuse(ctx, room, msg, i18n.T("Signal didn't hand over the file. Send it again."))
 			return
 		}
 	}
@@ -836,7 +843,7 @@ func (h *Hub) HandleEnvelope(account string, env *signalcli.Envelope) {
 
 // refuse tells the owner that something they sent goes nowhere, and why.
 func (h *Hub) refuse(ctx context.Context, room *Room, msg *signalcli.DataMessage, why string) {
-	text := "Not delivered: " + why
+	text := i18n.T("Not delivered: %s", why)
 	if msg.Message != "" {
 		text += "\n" + quoteLines(clip(msg.Message))
 	}
@@ -868,13 +875,13 @@ const mentionMark = "\ufffc"
 func unsupported(msg *signalcli.DataMessage) string {
 	switch {
 	case msg.ViewOnce:
-		return "view-once files would stay visible on the other side. Send it as a normal file if that's fine."
+		return i18n.T("view-once files would stay visible on the other side. Send it as a normal file if that's fine.")
 	case msg.Sticker != nil:
-		return "stickers can't be sent from Signal."
+		return i18n.T("stickers can't be sent from Signal.")
 	case len(msg.Contacts) > 0 && contactText(msg.Contacts) == "":
-		return "that contact card has no phone number in it. Send it as text."
+		return i18n.T("that contact card has no phone number in it. Send it as text.")
 	case msg.PollCreate != nil:
-		return "polls can't be sent from Signal."
+		return i18n.T("polls can't be sent from Signal.")
 	}
 	return ""
 }

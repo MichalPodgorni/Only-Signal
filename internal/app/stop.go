@@ -17,6 +17,8 @@ var stopPatience = 3 * time.Second
 // stopNetworks first lets everything finish that can. The engine would drop whatever is
 // in its queues, though WhatsApp counts those messages as delivered.
 func (a *App) stopNetworks() {
+	a.starting.Lock()
+	defer a.starting.Unlock()
 	a.mu.Lock()
 	started := a.started
 	a.started = false
@@ -35,10 +37,10 @@ func (a *App) stopNetworks() {
 	a.eachNetwork(func(n *network) { n.bridge.StopWithTimeout(stopPatience) })
 	// One that never started is skipped above, but its database was opened. Windows
 	// keeps open files locked, so it has to be closed as well.
-	for _, name := range a.Config.Networks {
-		if n := a.network(name); n.conn.Failed() != nil {
+	for _, n := range a.prepared() {
+		if n.conn.Failed() != nil {
 			if err := n.bridge.DB.Close(); err != nil {
-				a.Log.Warn().Err(err).Str("network", name).Msg("Failed to close the database of a network that didn't start")
+				a.Log.Warn().Err(err).Str("network", n.name).Msg("Failed to close the database of a network that didn't start")
 			}
 		}
 	}
@@ -47,8 +49,8 @@ func (a *App) stopNetworks() {
 // eachNetwork does something for all networks that run, side by side.
 func (a *App) eachNetwork(do func(n *network)) {
 	var wg sync.WaitGroup
-	for _, name := range a.Config.Networks {
-		if n := a.network(name); n.conn.Failed() == nil {
+	for _, n := range a.prepared() {
+		if n.conn.Failed() == nil {
 			wg.Go(func() { do(n) })
 		}
 	}

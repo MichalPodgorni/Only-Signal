@@ -2,6 +2,7 @@
 Type=Application
 Name=only-signal
 Comment=Control panel for your Signal bridge
+Comment[pl]=Panel sterowania mostkiem do Signala
 Exec=only-signal open
 Icon=preferences-system-privacy
 Categories=Network;InstantMessaging;

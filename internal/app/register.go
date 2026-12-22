@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"only-signal/internal/i18n"
 	"only-signal/internal/signalcli"
 )
 
@@ -23,7 +24,7 @@ func cleanNumber(typed string) (string, error) {
 		number = "+" + rest
 	}
 	if !fullNumber.MatchString(number) {
-		return "", errors.New("write the phone number with + and the country code, such as +48 123 456 789")
+		return "", i18n.Error("write the phone number with + and the country code, such as +48 123 456 789")
 	}
 	return number, nil
 }
@@ -37,7 +38,7 @@ func cleanCode(typed string) (string, error) {
 		return r
 	}, typed)
 	if len(code) != 6 || strings.Trim(code, "0123456789") != "" {
-		return "", errors.New("the code has six digits, such as 123-456")
+		return "", i18n.Error("the code has six digits, such as 123-456")
 	}
 	return code, nil
 }
@@ -53,21 +54,21 @@ func registerError(err error) error {
 	next := ""
 	for line := range strings.Lines(rest) {
 		if strings.HasPrefix(line, "Next ") {
-			next = " " + strings.TrimSpace(line) + "."
+			next = " " + i18n.Library(strings.TrimSpace(line)) + "."
 		}
 	}
 	switch {
 	case strings.HasPrefix(first, "Captcha required"):
-		return errors.New("Signal wants a captcha first. Solve it, then paste the link behind \"Open Signal\"." + next)
+		return errors.New(i18n.T("Signal wants a captcha first. Solve it, then paste the link behind \"Open Signal\".") + next)
 	case strings.HasPrefix(first, "Invalid captcha"):
-		return errors.New("Signal didn't accept the captcha. They only work once and for a short time: solve a new one and paste its link straight away." + next)
+		return errors.New(i18n.T("Signal didn't accept the captcha. They only work once and for a short time: solve a new one and paste its link straight away.") + next)
 	case strings.HasPrefix(first, "Rate limit"):
-		return errors.New("Signal wants you to wait before trying again." + next)
+		return errors.New(i18n.T("Signal wants you to wait before trying again.") + next)
 	case strings.Contains(first, "Before requesting voice verification"):
-		return errors.New("ask for an SMS first, even if it can't arrive. Wait a minute, then ask for the call")
+		return i18n.Error("ask for an SMS first, even if it can't arrive. Wait a minute, then ask for the call")
 	case strings.Contains(first, "locked with a pin"):
 		_, hours, _ := strings.Cut(first, "until reset: ")
-		return errors.New("this number has a Signal PIN. Fill it in below the code, or wait until it expires, in hours: " + hours)
+		return i18n.Errorf("this number has a Signal PIN. Fill it in below the code, or wait until it expires, in hours: %s", hours)
 	}
-	return errors.New(rpc.Message)
+	return errors.New(i18n.Library(rpc.Message))
 }

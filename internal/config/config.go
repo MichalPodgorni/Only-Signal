@@ -12,6 +12,8 @@ import (
 	"strconv"
 
 	"gopkg.in/yaml.v3"
+
+	"only-signal/internal/i18n"
 )
 
 // AllNetworks lists every network the bridge can carry, in display order.
@@ -32,8 +34,12 @@ type Config struct {
 	// DiscordServers lists the servers to bridge. Direct messages always are.
 	DiscordServers []string `yaml:"discord_servers"`
 	LogLevel       string   `yaml:"log_level"`
+	// Language is what the bot, the panel and the command line speak.
+	Language string `yaml:"language"`
 
 	DataDir string `yaml:"-"`
+	// File is where these settings came from.
+	File string `yaml:"-"`
 }
 
 const Example = `# only-signal settings. Restart the bridge after changing this file.
@@ -45,6 +51,9 @@ networks:
   - instagram
   # - telegram   # also needs the two telegram_ values below
   # - discord    # Discord bans some accounts for this, see the README
+
+# Language of the bot, the control panel and the command line: en or pl.
+language: en
 
 # signal-cli program (a name on your PATH, or a full path). On Windows, leave this
 # as it is to use the copy that only-signal downloads.
@@ -109,8 +118,18 @@ func Load(path, dataDir string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	cfg.DataDir = dataDir
+	cfg.DataDir, cfg.File = dataDir, path
 	return cfg, nil
+}
+
+// Language finds out how to talk about everything else, such as a mistake in the file.
+func Language(path string) string {
+	var cfg Config
+	raw, err := os.ReadFile(path)
+	if err != nil || yaml.Unmarshal(raw, &cfg) != nil || !slices.Contains(i18n.Languages, cfg.Language) {
+		return i18n.Languages[0]
+	}
+	return cfg.Language
 }
 
 func Parse(raw []byte) (*Config, error) {
@@ -123,27 +142,30 @@ func Parse(raw []byte) (*Config, error) {
 		return nil, err
 	}
 	if len(cfg.Networks) == 0 {
-		return nil, errors.New("networks: list at least one network")
+		return nil, i18n.Error("networks: list at least one network")
 	}
 	for i, n := range cfg.Networks {
 		if slices.Contains(cfg.Networks[:i], n) {
-			return nil, fmt.Errorf("networks: %s is listed twice", n)
+			return nil, i18n.Errorf("networks: %s is listed twice", n)
 		}
 		if !slices.Contains(AllNetworks, n) {
-			return nil, fmt.Errorf("networks: unknown network %q (choose from %v)", n, AllNetworks)
+			return nil, i18n.Errorf("networks: unknown network %q (choose from %v)", n, AllNetworks)
 		}
 	}
 	if slices.Contains(cfg.Networks, "telegram") && (cfg.TelegramAPIID == 0 || cfg.TelegramAPIHash == "") {
-		return nil, errors.New("telegram needs telegram_api_id and telegram_api_hash from https://my.telegram.org/apps")
+		return nil, i18n.Error("telegram needs telegram_api_id and telegram_api_hash from https://my.telegram.org/apps")
 	}
 	for _, s := range cfg.DiscordServers {
 		if _, err := strconv.ParseUint(s, 10, 64); err != nil {
-			return nil, fmt.Errorf("discord_servers: %q is not a server ID (a long number)", s)
+			return nil, i18n.Errorf("discord_servers: %q is not a server ID (a long number)", s)
 		}
 	}
 	u, err := url.Parse(cfg.CallServer)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return nil, errors.New("call_server: must be an https:// address")
+		return nil, i18n.Error("call_server: must be an https:// address")
+	}
+	if !slices.Contains(i18n.Languages, cfg.Language) {
+		return nil, i18n.Errorf("language: %q is not one of %v", cfg.Language, i18n.Languages)
 	}
 	return cfg, nil
 }

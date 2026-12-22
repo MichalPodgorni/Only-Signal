@@ -1,5 +1,7 @@
 # only-signal
 
+**English** · [Polski](README.pl.md)
+
 Read and answer WhatsApp, Messenger, Instagram, Telegram and Discord from Signal.
 
 Each chat becomes its own Signal group containing you and a bot that runs on your computer. Write in the group and the other person gets a normal message in their app. They don't need to change anything.
@@ -16,6 +18,7 @@ Each chat becomes its own Signal group containing you and a bot that runs on you
 | Starting a new chat | Send the bot `chat wa +48123456789` |
 | Calls | **Not forwarded.** You get a notice, and `/call` sends a browser call link |
 | Privacy switches | Automatic for WhatsApp, a checklist with links for the others |
+| Languages | English and Polish |
 
 ## Know this first
 
@@ -65,22 +68,28 @@ The control panel guides you through it:
 
 1. **Give the bot a Signal account.** Use a [spare number](docs/second-number.md) that can receive one SMS or call. Don't use your own number: registering it here would log your phone out of Signal.
 2. **Pair your Signal.** Send the code shown in the panel to the bot. From then on it only listens to you.
-3. **Connect your accounts.** WhatsApp uses a QR code or pairing code. For Messenger and Instagram, pasting cookies from a logged-in browser window is usually the most reliable. The Cookie header, a cURL command, a cookies.txt file and a JSON export all work. If a network logs you out later, the panel offers to connect it again.
+3. **Connect your accounts.** WhatsApp uses a QR code or pairing code. For Messenger and Instagram, pasting cookies from a logged-in browser window is usually the most reliable. The Cookie header, a cURL command, a cookies.txt file and a JSON export all work. If a network logs you out later, the panel offers to connect it again. [Telegram](#telegram) and [Discord](#discord) have to be turned on first, under **More networks**.
 4. **Press Settings** on each network, then **Turn everything off** for WhatsApp, and work through the checklist.
 
 Signal groups appear when a chat gets its first new message. Old messages aren't imported.
 
+You can switch between English and Polish at the top of the panel. This also changes what the bot and the terminal say. In Polish the bot understands Polish commands as well; the [Polish README](README.pl.md) lists them.
+
 ### Telegram
 
-Get your own key at <https://my.telegram.org/apps>, put it in `~/.config/only-signal/config.yaml`, and add `telegram` under `networks`.
+Telegram only lets in programs that have a key, so you make your own once, for free. Press **Turn on** next to Telegram in the panel: it explains how to get the key at <https://my.telegram.org/apps>, and checks it with Telegram before saving it. Then connect with a QR code or your phone number.
 
 ### Discord
 
-Discord is off by default, because it [forbids automating a normal account](https://discord.com/guidelines) and can ban you for it. If you accept that, add `discord` under `networks`, restart, and connect with the QR code: scan it in the Discord app on your phone.
+Discord is off by default, because it [forbids automating a normal account](https://discord.com/guidelines) and can ban you for it. If you accept that, press **Turn on** next to Discord in the panel, and connect with the QR code: scan it in the Discord app on your phone.
 
-Direct messages and group DMs are bridged. Servers are only bridged if you list them under `discord_servers`, since every active channel becomes a Signal group. Writing to people who aren't your friends is blocked, as Discord treats that as spam.
+Direct messages and group DMs are bridged. Servers are only bridged if you list them under `discord_servers` in the [settings file](#where-things-are-kept), since every active channel becomes a Signal group. Writing to people who aren't your friends is blocked, as Discord treats that as spam.
 
 Discord support comes from a development version of mautrix-discord, so expect more rough edges than with the others.
+
+### Turning a network off
+
+Remove it from `networks` in the settings file and restart the bridge. It then never contacts that network. To only log out, press **Disconnect** in the panel.
 
 ## Using it from Signal
 
@@ -134,9 +143,13 @@ While Signal can't be reached, each message is retried for 15 minutes. After tha
 
 When you shut the computer down, the bridge takes a few seconds to finish what is on its way. If that isn't enough, or the power goes out, the bot tells you after the next start what to check, in both directions.
 
-View-once photos, stickers, polls and @mentions can't be sent from Signal. You get a notice instead. Contact cards are sent as text, with the name and numbers. Reading a chat in Signal doesn't mark it as read in the other app. Chats you muted there still ring here, so mute their groups in Signal too.
+View-once photos, stickers, polls and @mentions can't be sent from Signal. You get a notice instead. Contact cards are sent as text, with the name and numbers. Animated stickers that Signal can't show arrive as their emoji. Reading a chat in Signal doesn't mark it as read in the other app. Chats you muted there still ring here, so mute their groups in Signal too.
 
 Notices about messages that weren't delivered come in your own chat with the bot, never in a chat's group, and quote what you wrote. Contacts can only write into groups, so they can't fake one.
+
+## Messages from your own scripts
+
+While the bridge is running, `only-signal tell "Backup finished"` makes the bot send you that text on Signal.
 
 ## Where things are kept
 
@@ -164,6 +177,7 @@ make smoke
 | `internal/front` | Presents Signal to the mautrix bridge engine as if it were a Matrix server |
 | `internal/signalcli` | Runs signal-cli and talks to it |
 | `internal/app` | Pairing, commands, logins, privacy switches, control panel |
+| `internal/i18n` | Every text in Polish. The tests fail if one is missing |
 
 The tests run the real engine between a simulated network and a simulated signal-cli. They don't contact any service. One of them plays random conversations with failures and restarts; `internal/app/random_test.go` says how to run it for longer. `make smoke` takes the finished program through a whole first setup, with a stand-in for signal-cli.
 

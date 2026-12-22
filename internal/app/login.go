@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
 	"sync"
@@ -13,8 +12,11 @@ import (
 
 	"github.com/skip2/go-qrcode"
 	discord "go.mau.fi/mautrix-discord/pkg/connector"
+	telegram "go.mau.fi/mautrix-telegram/pkg/connector"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/status"
+
+	"only-signal/internal/i18n"
 )
 
 // loginSession walks one network's login steps for the control panel.
@@ -34,7 +36,12 @@ type loginField struct {
 	Description string   `json:"description,omitempty"`
 	Secret      bool     `json:"secret,omitempty"`
 	Optional    bool     `json:"optional,omitempty"`
-	Options     []string `json:"options,omitempty"`
+	Options     []option `json:"options,omitempty"`
+}
+
+type option struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
 }
 
 // loginView is what the control panel draws.
@@ -69,7 +76,11 @@ func (a *App) flows(name string) []flowView {
 		if name == "discord" && f.ID != discord.LoginFlowIDRemoteAuth && f.ID != discord.LoginFlowIDToken {
 			continue
 		}
-		out = append(out, flowView{f.ID, f.Name.Text, f.Description.Text})
+		// For developers: it takes over a session from somewhere else.
+		if name == "telegram" && f.ID == telegram.LoginFlowIDManual {
+			continue
+		}
+		out = append(out, flowView{f.ID, i18n.Message(f.Name), i18n.Message(f.Description)})
 	}
 	return out
 }
@@ -88,10 +99,10 @@ const loginLimit = 15 * time.Minute
 func (a *App) startLogin(name, flow string) error {
 	n := a.network(name)
 	if n == nil {
-		return errors.New("that network is not switched on in the settings file")
+		return errOff(name)
 	}
 	if !a.isStarted() {
-		return errors.New("finish the Signal steps first")
+		return i18n.Error("finish the Signal steps first")
 	}
 	ctx, cancel := context.WithTimeout(a.Log.WithContext(context.Background()), loginLimit)
 	user, err := a.user(ctx, n)
@@ -150,9 +161,9 @@ func (s *loginSession) advance(run func(context.Context) (*bridgev2.LoginStep, e
 		for {
 			step, err := run(s.ctx)
 			if err == nil && step == nil {
-				err = errors.New("the login stopped without a reason")
+				err = i18n.Error("the login stopped without a reason")
 			} else if err != nil && errors.Is(s.ctx.Err(), context.DeadlineExceeded) {
-				err = fmt.Errorf("this took longer than %.0f minutes, so it was stopped. Start again", loginLimit.Minutes())
+				err = i18n.Errorf("this took longer than %.0f minutes, so it was stopped. Start again", loginLimit.Minutes())
 			}
 			s.mu.Lock()
 			s.busy, s.err = false, err
@@ -176,26 +187,26 @@ func (s *loginSession) view() loginView {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
-		return loginView{State: "error", Error: s.err.Error()}
+		return loginView{State: "error", Error: i18n.Library(s.err.Error())}
 	}
 	if s.step == nil || s.busy {
 		return loginView{State: "wait"}
 	}
-	v := loginView{Instructions: s.step.Instructions.Text}
+	v := loginView{Instructions: i18n.Message(s.step.Instructions)}
 	switch s.step.Type {
 	case bridgev2.LoginStepTypeUserInput:
 		v.State = "form"
 		for _, f := range s.step.UserInputParams.Fields {
-			field := loginField{ID: f.ID, Name: f.Name.Text, Description: f.Description.Text, Optional: f.Optional}
+			field := loginField{ID: f.ID, Name: i18n.Message(f.Name), Description: i18n.Message(f.Description), Optional: f.Optional}
 			field.Secret = f.Type == bridgev2.LoginInputFieldTypePassword
 			for _, o := range f.Options {
-				field.Options = append(field.Options, o.Value)
+				field.Options = append(field.Options, option{o.Value, i18n.Message(o.Label)})
 			}
 			v.Fields = append(v.Fields, field)
 		}
 	case bridgev2.LoginStepTypeCookies:
 		if len(s.step.CookiesParams.Fields) == 1 && s.step.CookiesParams.Fields[0].ID == discord.CaptchaExtractionField {
-			return loginView{State: "error", Error: "Discord wants a captcha, which can't be shown here. Wait a while, or connect with a token instead."}
+			return loginView{State: "error", Error: i18n.T("Discord wants a captcha, which can't be shown here. Wait a while, or connect with a token instead.")}
 		}
 		v.State, v.URL = "cookies", s.step.CookiesParams.URL
 		for _, f := range s.step.CookiesParams.Fields {
@@ -218,7 +229,7 @@ func (s *loginSession) view() loginView {
 	case bridgev2.LoginStepTypeComplete:
 		v.State = "done"
 	default:
-		return loginView{State: "error", Error: "This way of logging in needs a browser feature the panel doesn't have. Choose another one."}
+		return loginView{State: "error", Error: i18n.T("This way of logging in needs a browser feature the panel doesn't have. Choose another one.")}
 	}
 	return v
 }
@@ -276,26 +287,26 @@ func (a *App) submitLogin(name string, input map[string]string) error {
 	s := a.logins[name]
 	a.mu.Unlock()
 	if s == nil {
-		return errors.New("start the login again")
+		return i18n.Error("start the login again")
 	}
 	view := s.view()
 	switch view.State {
 	case "cookies":
 		p, ok := s.process.(bridgev2.LoginProcessCookies)
 		if !ok {
-			return errors.New("this login doesn't take cookies")
+			return i18n.Error("this login doesn't take cookies")
 		}
 		cookies := parseCookies(input["pasted"], view.Fields)
 		for _, f := range view.Fields {
 			if !f.Optional && cookies[f.ID] == "" {
-				return errors.New("missing cookie: " + f.ID)
+				return i18n.Errorf("missing cookie: %s", f.ID)
 			}
 		}
 		s.advance(func(ctx context.Context) (*bridgev2.LoginStep, error) { return p.SubmitCookies(ctx, cookies) })
 	case "form":
 		p, ok := s.process.(bridgev2.LoginProcessUserInput)
 		if !ok {
-			return errors.New("this login doesn't take input")
+			return i18n.Error("this login doesn't take input")
 		}
 		clean := map[string]string{}
 		s.mu.Lock()
@@ -305,13 +316,13 @@ func (a *App) submitLogin(name string, input map[string]string) error {
 			f.FillDefaultValidate()
 			val, err := f.Validate(input[f.ID])
 			if err != nil {
-				return errors.New(f.Name.Text + ": " + err.Error())
+				return errors.New(i18n.Message(f.Name) + ": " + i18n.Library(err.Error()))
 			}
 			clean[f.ID] = val
 		}
 		s.advance(func(ctx context.Context) (*bridgev2.LoginStep, error) { return p.SubmitUserInput(ctx, clean) })
 	default:
-		return errors.New("nothing to submit right now")
+		return i18n.Error("nothing to submit right now")
 	}
 	return nil
 }

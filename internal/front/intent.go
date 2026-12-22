@@ -17,6 +17,8 @@ import (
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
+
+	"only-signal/internal/i18n"
 )
 
 // intent acts as one person: a contact, the bot, or the owner on another device.
@@ -101,20 +103,24 @@ func render(msg *event.MessageEventContent) string {
 	return msg.Body
 }
 
+// unplayable are the animated stickers that are drawn by a program, not filmed. No Signal app
+// shows them, only a file that nobody can open.
+var unplayable = map[string]bool{"application/x-tgsticker": true, "video/lottie+json": true, "application/was": true}
+
 func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
 
 // prefix names the sender when the group itself doesn't make that clear.
 func (i *intent) prefix(ctx context.Context, room *Room) string {
 	switch {
 	case i.IsDoublePuppet():
-		return "You, on another device"
+		return i18n.T("You, on another device")
 	case i.isGhost() && !room.IsDM:
 		// The name is chosen by the sender, so it must not be able to look like
 		// something else, or vanish and leave the message to name its own sender.
 		if name := CleanName(i.c.Store.GhostName(ctx, i.mxid)); name != "" {
 			return name
 		}
-		return "Unknown"
+		return i18n.T("Unknown")
 	}
 	return ""
 }
@@ -137,7 +143,7 @@ func clock(at, now time.Time) string {
 	if at.YearDay() == now.YearDay() && at.Year() == now.Year() {
 		return at.Format("15:04")
 	}
-	return at.Format("Mon 2 Jan 15:04")
+	return i18n.DayAndTime(at)
 }
 
 // senderLabel puts the sender's name in bold on the first line, and the time if there
@@ -149,7 +155,7 @@ func senderLabel(name, written, body string) (string, []string) {
 	if name == "" && written == "" {
 		return body, nil
 	} else if name == "" {
-		label, style = "Sent "+written, "ITALIC"
+		label, style = i18n.T("Sent %s", written), "ITALIC"
 	}
 	styles := []string{fmt.Sprintf("0:%d:%s", utf16Len(label), style)}
 	if name != "" && written != "" {
@@ -187,13 +193,25 @@ func (i *intent) sendMessage(ctx context.Context, roomID id.RoomID, msg *event.M
 		}
 	}
 
+	uri := mediaURI(msg)
 	text := render(msg)
+	if msg.Info != nil && unplayable[msg.Info.MimeType] && uri != "" {
+		i.c.Media.Discard(uri)
+		if uri = ""; msg.Body != msg.FileName {
+			text = msg.Body
+		}
+		text = strings.TrimSpace(i18n.T("%s (animated sticker)", text))
+	}
 	plain := text
-	if msg.BeeperActionMessage != nil && msg.BeeperActionMessage.Type == event.BeeperActionMessageCall {
-		text = "📞 " + text + "\nCalls can't be answered in Signal. Send /call to reply with a link they can open in a browser."
+	isCall := msg.BeeperActionMessage != nil && msg.BeeperActionMessage.Type == event.BeeperActionMessageCall
+	if isCall || msg.MsgType == event.MsgNotice || msg.MsgType == event.MsgEmote {
+		text = i18n.Notice(text) // written by the library, not by a person
+	}
+	if isCall {
+		text = i18n.T("📞 %s\nCalls can't be answered in Signal. Send /call to reply with a link they can open in a browser.", text)
 	}
 	if target != "" && editing.TS == 0 {
-		text = "(edited) " + text
+		text = i18n.T("(edited) %s", text)
 	}
 	when := ""
 	if target == "" && extra != nil {
@@ -205,7 +223,6 @@ func (i *intent) sendMessage(ctx context.Context, roomID id.RoomID, msg *event.M
 		params["textStyles"] = styles
 	}
 
-	uri := mediaURI(msg)
 	if uri != "" && target == "" {
 		path, err := i.c.Media.Path(uri)
 		if err != nil {
@@ -219,7 +236,7 @@ func (i *intent) sendMessage(ctx context.Context, roomID id.RoomID, msg *event.M
 		defer i.c.Media.Discard(uri)
 	}
 	if text == "" && params["attachments"] == nil {
-		text = "(empty message)"
+		text = i18n.T("(empty message)")
 	}
 	params["message"] = text
 	if replyTo := msg.RelatesTo.GetReplyTo(); replyTo != "" && target == "" {
