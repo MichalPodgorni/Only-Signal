@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" alt="only-signal logo" width="112">
+
 # only-signal
 
 **English** · [Polski](README.pl.md)
