@@ -117,7 +117,7 @@ Sieci to `wa`, `fb`, `ig`, `tg` i `dc`. Wewnątrz czatu poniższe polecenia są 
 
 ## Co zmienia „Wyłącz wszystko”
 
-W WhatsAppie: ostatnia aktywność, status online, zdjęcie profilowe, informacje „O mnie” i potwierdzenia odczytu nie są pokazywane nikomu, do grup mogą Cię dodawać tylko kontakty, a połączenia od nieznajomych są wyciszone. Ustawienia, które już są bardziej restrykcyjne, zostają bez zmian, a wynik jest odczytywany z WhatsAppa. Bez potwierdzeń odczytu nie widzisz też cudzych.
+W WhatsAppie: „Ostatnio widziano”, „Online”, zdjęcia profilowego, „Info” i potwierdzeń przeczytania nie widzi nikt, do grup mogą Cię dodawać tylko kontakty, a połączenia od nieznajomych są wyciszone. Ustawienia, które już są bardziej restrykcyjne, zostają bez zmian, a wynik jest odczytywany z WhatsAppa. Bez potwierdzeń przeczytania nie widzisz też cudzych.
 
 Całą resztę, razem z ustawieniami reklam Meta, możesz zmienić tylko Ty. Panel wypisuje je z linkami. Menu bywają przenoszone, więc link może otworzyć stronę o krok od właściwej.
 
