@@ -231,6 +231,7 @@ const before = {
       el("li", {}, rich("Log in at {site} with your phone number. The code comes in the Telegram app, not by SMS.", { site: link("https://my.telegram.org/apps", "my.telegram.org/apps") })),
       el("li", {}, t("Make up an App title and a Short name of 5 to 32 letters, then press Create application. The rest can stay as it is.")),
       el("li", {}, t("Copy App api_id and App api_hash into the boxes below. Don't give them to anyone else."))),
+    el("p", {}, t("Your groups and channels come to Signal as well. Each becomes a group there once something new is posted in it. Send /hide in the ones you don't want.")),
     el("p", { class: "dim" }, t("If the site only answers ERROR, try without a VPN and an ad blocker, or with another short name.")),
     form([field({ id: "api_id", name: "App api_id" }), field({ id: "api_hash", name: "App api_hash" })], t("Turn on"), key => turnOn(n, key))],
   discord: n => [
@@ -340,6 +341,7 @@ const polish = {
   "Log in at {site} with your phone number. The code comes in the Telegram app, not by SMS.": "Zaloguj się na {site} swoim numerem telefonu. Kod przyjdzie w aplikacji Telegram, nie SMS-em.",
   "Make up an App title and a Short name of 5 to 32 letters, then press Create application. The rest can stay as it is.": "Wymyśl App title i Short name (od 5 do 32 liter), a potem naciśnij Create application. Reszta może zostać bez zmian.",
   "Copy App api_id and App api_hash into the boxes below. Don't give them to anyone else.": "Skopiuj App api_id i App api_hash do pól poniżej. Nie podawaj ich nikomu innemu.",
+  "Your groups and channels come to Signal as well. Each becomes a group there once something new is posted in it. Send /hide in the ones you don't want.": "Do Signala trafiają też Twoje grupy i kanały. Każdy staje się tam grupą, gdy pojawi się w nim coś nowego. W niechcianych wyślij /ukryj.",
   "If the site only answers ERROR, try without a VPN and an ad blocker, or with another short name.": "Jeśli strona odpowiada tylko ERROR, spróbuj bez VPN-a i blokady reklam albo z inną krótką nazwą.",
   "Discord forbids using an account through other programs, and bans some accounts for it. Only turn this on for an account you could do without.": "Discord zabrania używania konta przez inne programy i niektóre konta za to blokuje. Włącz to tylko dla konta, które możesz stracić.",
   "Direct messages and group chats come to Signal. Servers only do if you list them in the settings file.": "Do Signala trafiają wiadomości prywatne i czaty grupowe. Serwery tylko wtedy, gdy wpiszesz je do pliku ustawień.",

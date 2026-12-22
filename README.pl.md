@@ -77,6 +77,8 @@ Grupa w Signalu pojawia się, gdy w czacie przyjdzie pierwsza nowa wiadomość. 
 
 Telegram wpuszcza tylko programy, które mają klucz, więc raz tworzysz własny, za darmo. Naciśnij w panelu **Włącz** przy Telegramie: panel wyjaśnia, jak zdobyć klucz na <https://my.telegram.org/apps>, i zanim go zapisze, sprawdza go w Telegramie. Potem połącz konto kodem QR lub numerem telefonu.
 
+Do Signala trafiają też Twoje grupy i kanały. Każdy staje się tam grupą, gdy pojawi się w nim coś nowego. W niechcianych wyślij `/ukryj`.
+
 ### Discord
 
 Discord jest domyślnie wyłączony, bo [zabrania automatyzowania zwykłych kont](https://discord.com/guidelines) i może za to zablokować konto. Jeśli się na to godzisz, naciśnij w panelu **Włącz** przy Discordzie i połącz konto kodem QR: zeskanuj go w aplikacji Discord na telefonie.

@@ -79,6 +79,8 @@ You can switch between English and Polish at the top of the panel. This also cha
 
 Telegram only lets in programs that have a key, so you make your own once, for free. Press **Turn on** next to Telegram in the panel: it explains how to get the key at <https://my.telegram.org/apps>, and checks it with Telegram before saving it. Then connect with a QR code or your phone number.
 
+Your groups and channels come to Signal as well. Each becomes a Signal group once something new is posted in it. Send `/hide` in the ones you don't want.
+
 ### Discord
 
 Discord is off by default, because it [forbids automating a normal account](https://discord.com/guidelines) and can ban you for it. If you accept that, press **Turn on** next to Discord in the panel, and connect with the QR code: scan it in the Discord app on your phone.
