@@ -625,8 +625,8 @@ func (w *world) ownerStep(rnd *rand.Rand, chat string) {
 			g = x
 		}
 	}
-	if g == nil {
-		return // nobody wrote yet
+	if g == nil || len(g.msgs) == 0 {
+		return // nobody wrote yet. An empty group may still be in the making
 	}
 	var own, all []*sMsg
 	for _, m := range g.msgs {
