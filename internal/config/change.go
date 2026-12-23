@@ -34,6 +34,9 @@ func (c *Config) Change(edit func(*Config)) error {
 	if after.Language != before.Language {
 		text = setValue(text, "language", after.Language)
 	}
+	if after.KeepMessagesDays != before.KeepMessagesDays {
+		text = setValue(text, "keep_messages_days", strconv.Itoa(after.KeepMessagesDays))
+	}
 	if after.TelegramAPIID != before.TelegramAPIID {
 		text = setValue(text, "telegram_api_id", strconv.Itoa(after.TelegramAPIID))
 	}

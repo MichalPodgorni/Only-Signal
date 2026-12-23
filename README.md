@@ -166,6 +166,8 @@ On Linux, the service can only write to these two folders, and can't read your S
 
 That data folder gives full access to your accounts. Never share it or commit it. Message text isn't written to this program's own database, but the network libraries and signal-cli keep their own.
 
+What the bridge stores about a message is deleted after 60 days. One slider at the bottom of the panel changes that for all networks, from 7 days to never. Signal and the original apps keep their messages. The newest message of each chat stays, because the bridge goes on from there after a break.
+
 Logs: `journalctl --user -u only-signal`
 
 ## Development

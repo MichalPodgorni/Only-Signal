@@ -175,9 +175,7 @@ func (a *App) Run(ctx context.Context) error {
 			a.readyOnce.Do(func() { close(a.ready) })
 		case <-sweep.C:
 			a.Hub.Media.Sweep(time.Hour)
-			if err := a.Hub.Store.Prune(ctx, 90*24*time.Hour); err != nil {
-				a.Log.Err(err).Msg("Failed to clean up the database")
-			}
+			a.forgetOld(ctx, time.Now())
 			if err := a.sweepPictures(ctx); err != nil {
 				a.Log.Err(err).Msg("Failed to clean up old pictures")
 			}

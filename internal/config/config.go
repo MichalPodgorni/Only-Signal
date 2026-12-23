@@ -34,6 +34,8 @@ type Config struct {
 	// DiscordServers lists the servers to bridge. Direct messages always are.
 	DiscordServers []string `yaml:"discord_servers"`
 	LogLevel       string   `yaml:"log_level"`
+	// KeepMessagesDays is how long messages are remembered, 0 for forever.
+	KeepMessagesDays int `yaml:"keep_messages_days"`
 	// Language is what the bot, the panel and the command line speak.
 	Language string `yaml:"language"`
 
@@ -76,9 +78,21 @@ telegram_api_hash: ""
 discord_servers: []
 #  - "123456789012345678"
 
+# After how many days to delete what is stored about a message, in all networks: at
+# least 7, or 0 to keep everything. Signal and the original apps keep their messages.
+keep_messages_days: 60
+
 # error, warn, info or debug. info and debug can write phone numbers to the log.
 log_level: warn
 `
+
+// Fewer days would get in the way of answering, and more is as good as forever.
+const (
+	MinKeepDays = 7
+	MaxKeepDays = 3650
+)
+
+func CanKeep(days int) bool { return days == 0 || days >= MinKeepDays && days <= MaxKeepDays }
 
 func DefaultDirs() (configFile, dataDir string, err error) {
 	cfg, err := os.UserConfigDir()
@@ -163,6 +177,9 @@ func Parse(raw []byte) (*Config, error) {
 	u, err := url.Parse(cfg.CallServer)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return nil, i18n.Error("call_server: must be an https:// address")
+	}
+	if !CanKeep(cfg.KeepMessagesDays) {
+		return nil, i18n.Errorf("keep_messages_days: must be 0 or from %d to %d", MinKeepDays, MaxKeepDays)
 	}
 	if !slices.Contains(i18n.Languages, cfg.Language) {
 		return nil, i18n.Errorf("language: %q is not one of %v", cfg.Language, i18n.Languages)

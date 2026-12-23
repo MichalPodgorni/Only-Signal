@@ -39,7 +39,7 @@ func loadText(t *testing.T, text string) *Config {
 
 func TestChangesKeepTheRestOfTheFile(t *testing.T) {
 	cfg := loadText(t, Example)
-	for _, edit := range []func(*Config){func(c *Config) { c.Language = "pl" }, turnOn("discord"), turnOn("telegram")} {
+	for _, edit := range []func(*Config){func(c *Config) { c.Language = "pl" }, func(c *Config) { c.KeepMessagesDays = 30 }, turnOn("discord"), turnOn("telegram")} {
 		if err := cfg.Change(edit); err != nil {
 			t.Fatal(err)
 		}
@@ -49,7 +49,7 @@ func TestChangesKeepTheRestOfTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := strings.NewReplacer(
-		"  # - telegram   #", "  - telegram   #", "  # - discord    #", "  - discord    #", "language: en", "language: pl",
+		"  # - telegram   #", "  - telegram   #", "  # - discord    #", "  - discord    #", "language: en", "language: pl", "keep_messages_days: 60", "keep_messages_days: 30",
 		"telegram_api_id: 0", "telegram_api_id: 1234567", `telegram_api_hash: ""`, `telegram_api_hash: "`+testHash+`"`,
 	).Replace(Example)
 	if string(raw) != want {

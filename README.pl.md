@@ -165,6 +165,8 @@ W Linuksie usługa może zapisywać tylko w tych dwóch folderach i nie ma dost�
 
 Folder z danymi daje pełny dostęp do Twoich kont. Nigdy go nie udostępniaj ani nie dodawaj do repozytorium. Treść wiadomości nie trafia do bazy tego programu, ale biblioteki sieci i signal-cli mają własne bazy.
 
+To, co mostek przechowuje o wiadomości, jest usuwane po 60 dniach. Zmienisz to jednym suwakiem na dole panelu, wspólnym dla wszystkich sieci: od 7 dni do „nigdy”. Z Signala i oryginalnych aplikacji nic nie znika. Najnowsza wiadomość każdego czatu zostaje, bo od niej mostek zaczyna po przerwie.
+
 Logi: `journalctl --user -u only-signal`
 
 ## Rozwijanie programu

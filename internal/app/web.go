@@ -239,6 +239,9 @@ func (a *App) Handler(token string) http.Handler {
 	handle("POST /api/language", func(_ context.Context, in map[string]string) (any, error) {
 		return nil, a.setLanguage(in["language"])
 	})
+	handle("POST /api/keep", func(ctx context.Context, in map[string]string) (any, error) {
+		return nil, a.setKeepDays(ctx, in["days"])
+	})
 	handle("POST /api/tell", func(ctx context.Context, in map[string]string) (any, error) {
 		if !a.paired() {
 			return nil, front.ErrNotSetUp
@@ -304,6 +307,7 @@ type State struct {
 	Networks    []networkView `json:"networks"`
 	Off         []offView     `json:"off"`
 	Language    string        `json:"language"`
+	KeepDays    int           `json:"keepDays"` // 0 is forever
 }
 
 func (a *App) state(ctx context.Context) State {
@@ -311,7 +315,7 @@ func (a *App) state(ctx context.Context) State {
 	a.mu.Lock()
 	linkURI, linkErr, code := a.linkURI, a.linkErr, a.pairCode
 	a.mu.Unlock()
-	st := State{HasAccount: account.ID() != "", AccountAway: a.Hub.Away(), Account: account.ID(), Paired: a.paired(), Blocked: a.Hub.Blocked().Kind, LinkError: linkErr, Language: i18n.Language()}
+	st := State{HasAccount: account.ID() != "", AccountAway: a.Hub.Away(), Account: account.ID(), Paired: a.paired(), Blocked: a.Hub.Blocked().Kind, LinkError: linkErr, Language: i18n.Language(), KeepDays: a.keepDays()}
 	if err := a.Signal.LastError(); err != nil {
 		st.SignalError = err.Error()
 	}

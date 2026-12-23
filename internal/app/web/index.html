@@ -22,6 +22,7 @@ button.main { background:var(--accent); border-color:var(--accent); color:var(--
 button:disabled { opacity:.5; cursor:default; }
 :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 label { display:block; margin-top:12px; } input[type=text], input[type=password], textarea, select { font:inherit; width:100%; padding:8px 10px; margin-top:4px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); }
+input[type=range] { display:block; width:100%; margin:8px 0; accent-color:var(--accent); }
 textarea { min-height:96px; font-family:ui-monospace, monospace; font-size:.85rem; }
 ul { list-style:none; margin:0; padding:0; } li { padding:10px 0; border-top:1px solid var(--line); } li:first-child { border-top:0; }
 li > label { display:flex; gap:10px; margin:0; align-items:flex-start; } li input { margin-top:6px; } li .dim { font-size:.9rem; }
@@ -57,7 +58,7 @@ function el(tag, props, ...kids) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
     if (v === undefined || v === null || v === false) continue;
-    if (k === "onclick" || k === "onsubmit" || k === "onchange") node[k] = v;
+    if (k === "onclick" || k === "onsubmit" || k === "onchange" || k === "oninput") node[k] = v;
     else if (k === "class") node.className = v;
     else node.setAttribute(k, v === true ? "" : v);
   }
@@ -249,6 +250,22 @@ function offSection(list) {
   })));
 }
 
+// One slider for all networks. Moving it does nothing yet, as deleting can't be undone.
+function keepSection(s) {
+  const steps = [7, 14, 30, 60, 90, 180, 365];
+  if (s.keepDays && !steps.includes(s.keepDays)) steps.push(s.keepDays); // from the settings file
+  steps.sort((a, b) => a - b).push(0);
+  const name = i => steps[i] ? t("after {days} days", { days: steps[i] }) : t("never");
+  const now = steps.indexOf(s.keepDays), shown = el("strong", {}, name(now));
+  const slider = el("input", { type: "range", name: "step", min: 0, max: steps.length - 1, value: now, "aria-valuetext": name(now), oninput: e => {
+    shown.textContent = name(e.target.value);
+    e.target.setAttribute("aria-valuetext", name(e.target.value));
+  } });
+  return el("section", {}, el("h2", {}, t("Deleting old messages")),
+    form([el("label", {}, t("When to delete messages from the bridge:"), " ", shown, slider)], t("Save"), d => api("/api/keep", { days: String(steps[d.step]) })),
+    el("p", { class: "dim" }, t("This goes for all networks. Nothing disappears from Signal or the original apps. You can't react to a deleted message or delete it for others from Signal any more, and replies to it arrive without the quote. The newest message of each chat stays, so that none get lost.")));
+}
+
 function drawTop(s) {
   const choice = (code, name) => el("button", { type: "button", lang: code, "aria-pressed": String(s.language === code), onclick: e => act(e.target, () => api("/api/language", { language: code })) }, name);
   header.replaceChildren(el("div", { class: "head" }, el("h1", {}, "only-signal"), s ? el("div", { class: "languages" }, choice("en", "English"), choice("pl", "Polski")) : null),
@@ -262,12 +279,12 @@ async function refresh(force) {
   if (down) { down = false; problem.textContent = ""; }
   const now = JSON.stringify(s);
   // Redraw only on change, and never while something is being typed.
-  const typing = [...app.querySelectorAll("input[type=text], input[type=password], textarea")].some(i => i.value !== i.defaultValue);
+  const typing = [...app.querySelectorAll("input[type=text], input[type=password], input[type=range], textarea")].some(i => i.value !== i.defaultValue);
   if (!force && (now === drawn || typing)) return;
   drawn = now;
   document.documentElement.lang = s.language;
   drawTop(s);
-  app.replaceChildren(signalSection(s), ...s.networks.map(n => networkSection(n, s.paired)), ...(s.off ? [offSection(s.off)] : []));
+  app.replaceChildren(signalSection(s), ...s.networks.map(n => networkSection(n, s.paired)), ...(s.off ? [offSection(s.off)] : []), keepSection(s));
 }
 
 const polish = {
@@ -345,7 +362,13 @@ const polish = {
   "If the site only answers ERROR, try without a VPN and an ad blocker, or with another short name.": "Jeśli strona odpowiada tylko ERROR, spróbuj bez VPN-a i blokady reklam albo z inną krótką nazwą.",
   "Discord forbids using an account through other programs, and bans some accounts for it. Only turn this on for an account you could do without.": "Discord zabrania używania konta przez inne programy i niektóre konta za to blokuje. Włącz to tylko dla konta, które możesz stracić.",
   "Direct messages and group chats come to Signal. Servers only do if you list them in the settings file.": "Do Signala trafiają wiadomości prywatne i czaty grupowe. Serwery tylko wtedy, gdy wpiszesz je do pliku ustawień.",
-  "Turn on anyway": "Włącz mimo to"
+  "Turn on anyway": "Włącz mimo to",
+  "after {days} days": "po {days} dniach",
+  "never": "nigdy",
+  "Deleting old messages": "Usuwanie starych wiadomości",
+  "When to delete messages from the bridge:": "Kiedy usuwać wiadomości z mostka:",
+  "Save": "Zapisz",
+  "This goes for all networks. Nothing disappears from Signal or the original apps. You can't react to a deleted message or delete it for others from Signal any more, and replies to it arrive without the quote. The newest message of each chat stays, so that none get lost.": "Dotyczy wszystkich sieci. Z Signala i oryginalnych aplikacji nic nie znika. Na usuniętą wiadomość nie da się już z Signala zareagować ani usunąć jej u innych, a odpowiedzi na nią przychodzą bez cytatu. Najnowsza wiadomość każdego czatu zostaje, żeby żadna nie zginęła."
 };
 
 // The address carries a one-time code, swapped here for the password. The code is
